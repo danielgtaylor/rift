@@ -36,7 +36,7 @@ class Instrument extends AudioWorkletProcessor {
           )
           break
         case 'off':
-          e.off(m.id)
+          e.off(m.id, m.duration)
           break
         case 'hit':
           e.hit(m.track, m.velocity)

@@ -42,7 +42,7 @@ export const state = {
   recording: false,
   metro: false,
   octave: 3,
-  keys: new Map<string, number>(),
+  keys: new Map<string, { note: number; down: number }>(),
   punch: -1,
   hit: 0,
   tab: 0,
@@ -237,7 +237,7 @@ export function panic() {
   if (audio.ready) audio.send('panic')
   notify()
 }
-const recordingNotes = new Map<string, { step: Step; time: number }>()
+const recordingNotes = new Map<string, Step>()
 function capture(row: number, note: number, velocity: number, id?: string) {
   if (!s.recording) return
   const pattern = s.song.chain ? s.pattern : s.song.pattern
@@ -248,27 +248,29 @@ function capture(row: number, note: number, velocity: number, id?: string) {
     if (row < synthCount && chord && s.keys.size > 1) {
       if (!chord.notes.includes(note) && chord.notes.length < 6) chord.notes.push(note)
     } else steps[i] = makeStep(note, velocity)
-    if (id) recordingNotes.set(id, { step: steps[i]!, time: performance.now() })
+    if (id) recordingNotes.set(id, steps[i]!)
   })
 }
 export function noteOn(note: number, id: string, velocity = 0.84) {
   if (s.keys.has(id)) noteOff(id)
-  s.keys.set(id, note)
+  s.keys.set(id, { note, down: performance.now() })
   audio.send('note', { note, id, velocity, part: s.part })
   capture(s.part, note, velocity, id)
   notify()
 }
 export function noteOff(id: string) {
-  const held = recordingNotes.get(id)
-  if (held && s.recording) {
-    held.step.gate = clamp(((performance.now() - held.time) * s.song.bpm) / 15000, 0.0625, 16)
+  const key = s.keys.get(id)
+  if (!key) return
+  const duration = (performance.now() - key.down) / 1000
+  const step = recordingNotes.get(id)
+  if (step && s.recording) {
+    step.gate = clamp((duration * s.song.bpm) / 15, 0.0625, 16)
     changed()
   }
   recordingNotes.delete(id)
-  if (s.keys.delete(id)) {
-    audio.send('off', { id })
-    notify()
-  }
+  s.keys.delete(id)
+  audio.send('off', { id, duration })
+  notify()
 }
 let hitTimer = 0
 export function hit(track: number, velocity = 0.95) {

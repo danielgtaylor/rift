@@ -30,7 +30,7 @@ class Filter {
   }
 }
 interface Voice {
-  id: string
+  id: string | undefined
   note: number
   velocity: number
   age: number
@@ -139,8 +139,16 @@ export class Synth {
       stroke: this.stroke++,
     })
   }
-  off(id?: string) {
-    for (const v of this.voices) if (id === undefined || v.id === id) v.gate = Math.min(v.age, v.gate)
+  off(id?: string, tapFrames = 0) {
+    for (const v of this.voices) {
+      if (id !== undefined && v.id !== id) continue
+      // A live press and release can arrive together before the first audio block.
+      // Give that tap its own gate so reusing the pointer cannot cut it short.
+      if (id !== undefined && v.age === 0 && v.gate === Infinity && tapFrames > 0) {
+        v.gate = tapFrames
+        v.id = undefined
+      } else v.gate = Math.min(v.age, v.gate)
+    }
   }
   // Resolve parameters every 16 audio frames, independently of UI refresh.
   control(p: Patch, track: Track, beat: number, rate: number, bend: number, mod: number) {

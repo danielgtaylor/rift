@@ -38,6 +38,31 @@ test('every factory preset produces finite audible stereo output', () => {
   }
 })
 
+test('a tap released before the first audio buffer sounds and ends on its own', () => {
+  const engine = new Engine(preset(), 24000)
+  engine.note(60, 0.8, 'finger')
+  engine.off('finger', 0.08)
+  const left = new Float32Array(2400)
+  engine.render(left, new Float32Array(left.length))
+  assert.ok(left.some((v) => Math.abs(v) > 0.02))
+  assert.equal(engine.synths[0].voices[0].gate, 1920)
+  engine.render(new Float32Array(8000), new Float32Array(8000))
+  assert.equal(engine.synths[0].voices.length, 0)
+})
+
+test('instant taps survive pointer reuse, but panic still cancels them before playback', () => {
+  const engine = new Engine(preset(), 24000)
+  for (const note of [60, 64]) {
+    engine.note(note, 0.8, 'pointer')
+    engine.off('pointer')
+  }
+  assert.deepEqual(engine.synths[0].voices.map((v) => v.gate), [1200, 1200])
+  engine.silence()
+  const left = new Float32Array(512)
+  engine.render(left, new Float32Array(left.length))
+  assert.ok(left.every((v) => v === 0))
+})
+
 test('a released voice ends and slow one-bar delay stays in bounds', () => {
   const song = preset()
   song.bpm = 50
@@ -46,6 +71,7 @@ test('a released voice ends and slow one-bar delay stays in bounds', () => {
   engine.note(60, 0.8, 'held')
   engine.render(new Float32Array(1000), new Float32Array(1000))
   engine.off('held')
+  assert.equal(engine.synths[0].voices[0].gate, 1000)
   const left = new Float32Array(8000)
   engine.render(left, new Float32Array(8000))
   assert.equal(engine.synths[0].voices.length, 0)

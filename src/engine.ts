@@ -96,8 +96,10 @@ export class Engine {
   note(note: number, velocity: number, id: string, gate = Infinity, part = 0, bend = 0, bendStart = 0.5) {
     this.synths[part].note(note, velocity, id, gate, bend, bendStart, this.rate)
   }
-  off(id: string) {
-    for (const synth of this.synths) synth.off(id)
+  off(id: string, heldSeconds = 0) {
+    // Bound the replay of a queued tap, even if the audio context was suspended for a long time.
+    const tapFrames = Math.round(this.rate * clamp(heldSeconds, 0.05, 0.25))
+    for (const synth of this.synths) synth.off(id, tapFrames)
   }
   hit(track: number, velocity: number) {
     const t = this.song.tracks[track],

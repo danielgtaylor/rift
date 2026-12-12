@@ -46,7 +46,7 @@ function Wheel({ bend = false }: { bend?: boolean }) {
 
 export function Keyboard({ octaves = touch ? 2 : 3, controls }: { octaves?: number; controls?: ReactNode }) {
   const offset = (s.octave + 1) * 12,
-    active = [...s.keys.values()]
+    active = Array.from(s.keys.values(), (key) => key.note)
   const piano = useRef<HTMLDivElement>(null)
   useEffect(() => {
     let frame = 0,
@@ -97,7 +97,7 @@ export function Keyboard({ octaves = touch ? 2 : 3, controls }: { octaves?: numb
           const key = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('.key')
           if (!key) return noteOff(id)
           const next = Number(key.dataset.note)
-          if (s.keys.get(id) !== next) {
+          if (s.keys.get(id)?.note !== next) {
             const bounds = key.getBoundingClientRect()
             noteOn(next, id, clamp(0.59 + (0.48 * (e.clientY - bounds.top)) / bounds.height, 0.5, 1))
           }
