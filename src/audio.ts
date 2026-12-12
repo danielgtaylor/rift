@@ -1,3 +1,4 @@
+import { touch } from './layout.ts'
 import { isClip } from './drums.ts'
 import type { Synth } from './synth.ts'
 import processorUrl from './processor.ts?worker&url'
@@ -6,7 +7,6 @@ import { makeSample } from './sound.ts'
 import { type Song } from './model.ts'
 
 export const rate = 48000
-export const touch = navigator.maxTouchPoints > 0 || matchMedia('(pointer: coarse)').matches
 // The offline iPad bundle carries both worker scripts inside the document.
 function scriptUrl(id: string, file: string) {
   const source = document.getElementById(id)?.textContent

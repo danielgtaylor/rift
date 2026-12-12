@@ -1,7 +1,8 @@
-import { useRef, useEffect } from 'react'
+import { useRef, useEffect, type ReactNode } from 'react'
 import { Minus, Plus, Zap } from 'lucide-react'
 import { audio } from './audio.ts'
-import { state as s, touch, changeOctave, noteOn, noteOff, punch, notify } from './store.ts'
+import { touch } from './layout.ts'
+import { state as s, changeOctave, noteOn, noteOff, punch, notify } from './store.ts'
 import { noteName, pianoKeys, punchNames, clamp } from './model.ts'
 import { tint, drag } from './controls.tsx'
 
@@ -43,7 +44,7 @@ function Wheel({ bend = false }: { bend?: boolean }) {
   )
 }
 
-export function Keyboard() {
+export function Keyboard({ octaves = touch ? 2 : 3, controls }: { octaves?: number; controls?: ReactNode }) {
   const offset = (s.octave + 1) * 12,
     active = [...s.keys.values()]
   const piano = useRef<HTMLDivElement>(null)
@@ -62,9 +63,8 @@ export function Keyboard() {
     }
     tick()
     return () => cancelAnimationFrame(frame)
-  }, [offset, s.part])
+  }, [offset, s.part, octaves])
   let white = 0
-  const octaves = touch ? 2 : 3
   const whiteCount = octaves * 7 + 1
   const keys = Array.from({ length: octaves * 12 + 1 }, (_, i) => {
     const n = i + offset,
@@ -122,6 +122,7 @@ export function Keyboard() {
   })
   return (
     <div className="performance">
+      {controls}
       <section className="panel keyboard">
         <div className="octave">
           <span>Octave</span>

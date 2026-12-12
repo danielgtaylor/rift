@@ -132,6 +132,22 @@ export interface Song {
   patterns: Pattern[]
   fxOrder: number[]
 }
+// Start a one-octave keyboard where it shows the most notes in the current loop.
+// The high C also belongs to the visible range.
+export function keyboardOctave(song: Song, part: number) {
+  const bars = song.chain ? song.patterns : [song.patterns[song.pattern]]
+  const notes = bars.flatMap((bar) => bar[part].flatMap((cell) => cell?.notes ?? []))
+  const score = (octave: number) => {
+    const low = (octave + 1) * 12
+    return notes.filter((n) => n >= low && n <= low + 12).length
+  }
+  let best = part === 0 ? 4 : 2
+  for (let octave = 0; octave <= 6; octave++) {
+    if (score(octave) > score(best)) best = octave
+  }
+  return best
+}
+
 export const makeStep = (note = 48, velocity = 0.86): Step => ({
   notes: [note],
   velocity,

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { preset, presets, stepDuration } from '../src/model.ts'
+import { preset, presets, stepDuration, keyboardOctave, makeStep } from '../src/model.ts'
 import { Engine } from '../src/engine.ts'
 import { renderLoop } from '../src/export.ts'
 
@@ -143,4 +143,17 @@ test('Rift Hazard leaves a break before the kick and sub drop in C', () => {
   assert.equal(engine.pattern, 2)
   assert.ok(power(data.subarray(bar)) > 20 * power(data.subarray(bar - 3600, bar)))
   assert.ok(engine.synths[1].voices.some((v) => v.note === 29))
+})
+
+test('one-octave keys follow the selected loop and count the upper C', () => {
+  const song = preset()
+  song.chain = false
+  song.pattern = 1
+  song.patterns[1][0] = [makeStep(73), makeStep(84), makeStep(85)]
+  song.patterns[1][1] = [makeStep(37), makeStep(38)]
+  assert.equal(keyboardOctave(song, 0), 5)
+  assert.equal(keyboardOctave(song, 1), 2)
+  song.chain = true
+  song.patterns[0][0] = Array(16).fill(makeStep(63))
+  assert.equal(keyboardOctave(song, 0), 4)
 })

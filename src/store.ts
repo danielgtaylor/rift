@@ -1,8 +1,10 @@
+import { phoneLayout } from './layout.ts'
 import { isClip } from './drums.ts'
 import { useSyncExternalStore } from 'react'
 import { audio, samples } from './audio.ts'
 import {
   preset,
+  keyboardOctave,
   synthCount,
   upgradeSong,
   makeStep,
@@ -29,9 +31,8 @@ export function useInstrument() {
   )
   return state
 }
-export { touch } from './audio.ts'
 export const state = {
-  page: 'Sound' as 'Sound' | 'Effects' | 'Sequencer',
+  page: 'Sound' as 'Sound' | 'Shape' | 'Effects' | 'Sequencer',
   editSteps: false,
   song: preset(),
   playing: false,
@@ -124,6 +125,7 @@ export async function init() {
   } catch {
     toast('Local storage unavailable')
   }
+  fitPhoneKeys()
   s.loaded = true
   notify()
 }
@@ -153,6 +155,7 @@ export async function load(name: string | number) {
   mark()
   saved.song.volume = s.song.volume
   restore(saved)
+  fitPhoneKeys()
   s.recording = false
   if (s.playing) audio.send('start')
   s.dialog = ''
@@ -320,6 +323,11 @@ export async function importClip(slot: number, file: Blob, name: string) {
   } catch (e) {
     toast(e instanceof Error ? e.message : 'Could not load sample')
   }
+}
+function fitPhoneKeys() {
+  if (!phoneLayout()) return
+  s.octaves = s.song.parts.map((_, part) => keyboardOctave(s.song, part))
+  s.octave = s.octaves[s.part]
 }
 export function changeOctave(delta: number) {
   s.octave = clamp(s.octave + delta, 0, 6)

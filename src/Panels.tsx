@@ -322,7 +322,7 @@ function Sampler() {
     </div>
   )
 }
-export function Source() {
+export function Source({ phone = false }: { phone?: boolean }) {
   const o = currentPart().oscs[s.osc]
   const randomize = () =>
     edit(() =>
@@ -370,13 +370,15 @@ export function Source() {
               {['A', 'B'].map((t, i) => (
                 <button
                   key={t}
+                  aria-label={'Edit oscillator ' + t}
+                  aria-pressed={s.osc === i}
                   onClick={() => {
                     s.osc = i
                     notify()
                   }}
                   className={s.osc === i ? 'active' : ''}
                 >
-                  OSC {t}
+                  {phone ? t : 'OSC ' + t}
                 </button>
               ))}
             </div>

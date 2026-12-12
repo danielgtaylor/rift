@@ -1,8 +1,8 @@
 # Rift
 
-[**Play Rift in your browser**](https://danielgtaylor.github.io/rift/) · [Install on iPad](#install-on-ipad) · [Build from source](#development)
+[**Play Rift in your browser**](https://danielgtaylor.github.io/rift/) · [Play on a phone](#play-on-a-phone) · [Install on iPad](#install-on-ipad) · [Build from source](#development)
 
-Rift is a polyphonic wavetable synth, sampler and step sequencer for desktop and iPad. Layer two independent synths and five sample tracks, draw modulation, punch in glitch effects and export a stereo WAV. The audio engine runs locally. No account or plug-ins required.
+Rift is a polyphonic wavetable synth, sampler and step sequencer for desktop, tablets and phones. Layer two independent synths and five sample tracks, draw modulation, punch in glitch effects and export a stereo WAV. The audio engine runs locally. No account or plug-ins required.
 
 ![Rift playing Neon Drift with the oscillator, filter spectrum, effects, sequencer and keyboard visible](docs/rift.png)
 
@@ -11,6 +11,20 @@ Rift is a polyphonic wavetable synth, sampler and step sequencer for desktop and
 Open [Rift](https://danielgtaylor.github.io/rift/) and tap **Play** or press **Space** to start Neon Drift. Hold **1** for a stutter on the next snare, switch to **2** for reverse, and release to drop back into the groove. **3** crushes the sound and **4** slows it to a stop. On a touchscreen, hold the corresponding **Punch FX** pad.
 
 Click the preset name to pick one of 16 starting points. Each selection loads the entire arrangement and keeps the current master volume. To keep your beat and samples, choose a patch from the instrument list on Lead or Bass. If Rift restores an older session, choose a factory preset again to get its updated sound. Use the dice on the synth to change one oscillator or the dice on the sequencer to make a new groove. Undo with **⌘Z**.
+
+## Play on a phone
+
+Open [Rift](https://danielgtaylor.github.io/rift/) on your phone. Tap the preset name to pick a groove, press **Play**, and hold a colored pad for a live effect. The piano and pads stay within reach while you move between editors.
+
+<img src="docs/phone.png" alt="Phone synth with live output, punch effects and a one-octave piano" width="320"> <img src="docs/steps.png" alt="One track of the phone sequencer with all 16 steps visible" width="320">
+
+- **Sound** selects Lead, Bass or Sampler. Drag the waveform to change its sound.
+- **Shape** opens the filter, envelope and two LFOs. Tap an LFO’s target menu to assign a knob.
+- **Steps** shows one track at a time. Pick a colored track, tap or drag across its 16 steps, or turn on **Edit steps** and tap a note for pitch, length, bends and chords. The small moving grid shows all seven tracks. Tap the sliders icon for swing, undo, redo and pattern tools.
+- **Effects** opens the rack. Tap the effect icon to switch it on or off, or its name for more controls.
+- **•••** opens project saving, WAV export, master volume, rewind and the metronome.
+
+Turn the phone sideways and tap the expand icon beside the octave controls for [two octaves with pitch and modulation wheels](docs/keyboard.png). Tap any editor tab to return. If an earlier version is cached, open Rift online, wait a few seconds and reload.
 
 ## Install on iPad
 

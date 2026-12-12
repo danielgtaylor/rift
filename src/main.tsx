@@ -21,13 +21,14 @@ import {
   SlidersHorizontal,
   Blocks,
   SkipBack,
+  Ellipsis,
+  Undo2,
+  Redo2,
   Pause,
 } from 'lucide-react'
 import { audio, nativeShare } from './audio.ts'
 import {
   state as s,
-  touch,
-  activePattern,
   notify,
   mark,
   changed,
@@ -49,14 +50,17 @@ import {
   punch,
   hit,
 } from './store.ts'
-import { presets, synthCount, clamp, pianoKeys, pct, colors, patterns } from './model.ts'
+import { presets, synthCount, clamp, pianoKeys, pct } from './model.ts'
 import { Scope } from './Visuals.tsx'
 import { Grid, StepEditor } from './Grid.tsx'
 import { Source, Modulators, Effects, clipDrop } from './Panels.tsx'
 import { Keyboard } from './Keyboard.tsx'
 import { Routing, Slider, drag } from './controls.tsx'
+import { usePhoneLayout, touch } from './layout.ts'
+import { PatternMonitor, PhoneStudio } from './Phone.tsx'
 import './style.css'
 import './tablet.css'
+import './phone.css'
 
 function dialog(type: typeof s.dialog) {
   s.dialog = type
@@ -65,7 +69,7 @@ function dialog(type: typeof s.dialog) {
   notify()
 }
 let prevVolume = 0.78
-function Topbar() {
+function Topbar({ phone }: { phone: boolean }) {
   const song = s.song
   const cycle = (step: number) => {
     const idx = presets.findIndex((p) => p.name === song.name)
@@ -91,6 +95,7 @@ function Topbar() {
         <button title="Next preset" onClick={() => cycle(1)}>
           <ChevronRight />
         </button>
+        {phone && <Scope />}
       </div>
       <button className="icon" title="Save project (⌘S)" onClick={() => dialog('save')}>
         <Save />
@@ -149,48 +154,93 @@ function Topbar() {
         />{' '}
         BPM
       </div>
-      <button
-        className={'icon metronome ' + (s.metro ? 'active' : '')}
-        title="Metronome"
-        aria-pressed={s.metro}
-        onClick={() => {
-          s.metro = !s.metro
-          audio.send('metro', { on: s.metro })
-          notify()
-        }}
-      >
-        <Metronome />
-      </button>
+      {!phone && <MetronomeButton />}
       <div className="spacer" />
-      <Scope />
-      <div className="volume">
-        <button
-          title={song.volume ? 'Mute output' : 'Unmute'}
-          onClick={() => {
-            if (song.volume) {
-              prevVolume = song.volume
-              song.volume = 0
-            } else song.volume = prevVolume
-            changed()
-          }}
-        >
-          {song.volume ? <Volume2 /> : <VolumeX />}
-        </button>
-        <Slider
-          label="Master volume"
-          title={'Master volume · ' + pct(song.volume)}
-          value={song.volume}
-          set={(n) => (song.volume = n)}
-          reset={0.78}
-        />
-      </div>
+      {!phone && <Scope />}
+      {!phone && <Volume />}
       <div className="sep" />
       <button className="icon" onClick={() => dialog('export')} title="Export WAV">
         <Download />
       </button>
-      <button className="icon" onClick={() => dialog('help')} title="Settings & shortcuts">
-        <Settings2 />
+      <button
+        className="icon menu"
+        onClick={() => dialog('help')}
+        title={phone ? 'Project & settings' : 'Settings & shortcuts'}
+      >
+        {phone ? <Ellipsis /> : <Settings2 />}
       </button>
+    </div>
+  )
+}
+function MetronomeButton() {
+  return (
+    <button
+      className={'icon metronome ' + (s.metro ? 'active' : '')}
+      title="Metronome"
+      aria-pressed={s.metro}
+      onClick={() => {
+        s.metro = !s.metro
+        audio.send('metro', { on: s.metro })
+        notify()
+      }}
+    >
+      <Metronome />
+    </button>
+  )
+}
+function Volume() {
+  const song = s.song
+  return (
+    <div className="volume">
+      <button
+        title={song.volume ? 'Mute output' : 'Unmute'}
+        onClick={() => {
+          if (song.volume) {
+            prevVolume = song.volume
+            song.volume = 0
+          } else song.volume = prevVolume
+          changed()
+        }}
+      >
+        {song.volume ? <Volume2 /> : <VolumeX />}
+      </button>
+      <Slider
+        label="Master volume"
+        title={'Master volume · ' + pct(song.volume)}
+        value={song.volume}
+        set={(n) => (song.volume = n)}
+        reset={0.78}
+      />
+    </div>
+  )
+}
+function PhoneMenu() {
+  return (
+    <div className="phone-menu">
+      <button className="soft" onClick={() => dialog('save')}>
+        <Save />
+        Save project
+      </button>
+      <button className="soft" onClick={() => dialog('export')}>
+        <Download />
+        Export WAV
+      </button>
+      <button className="soft" onClick={() => undo()}>
+        <Undo2 />
+        Undo
+      </button>
+      <button className="soft" onClick={() => undo(true)}>
+        <Redo2 />
+        Redo
+      </button>
+      <div className="phone-mix">
+        <button className="icon" title="Rewind" onClick={stop}>
+          <SkipBack />
+        </button>
+        <MetronomeButton />
+        <Volume />
+        <b>{pct(s.song.volume)}</b>
+      </div>
     </div>
   )
 }
@@ -199,9 +249,9 @@ const shortcuts = touch
       ['Sound', 'Tap Lead, Bass or Sampler'],
       ['Piano', 'Play chords with several fingers'],
       ['Tempo', 'Slide the BPM up or down'],
-      ['Sequencer', 'Tap or paint steps'],
+      ['Sequencer', 'Tap or paint a pattern'],
       ['Edit steps', 'Tap a step to change its notes or length'],
-      ['LFO 1 / 2', 'Tap the target menu to assign knobs'],
+      ['LFO 1 / 2', 'Use the target menu to assign knobs'],
       ['Punch FX', 'Hold a pad, then release'],
       ['Save', 'Projects stay on this device'],
     ]
@@ -267,7 +317,7 @@ async function midi() {
     toast('MIDI unavailable. Check MIDI permissions.')
   }
 }
-function Dialog() {
+function Dialog({ phone }: { phone: boolean }) {
   const [name, setName] = useState(s.song.name)
   const [removing, setRemoving] = useState('')
   const close = () => dialog('')
@@ -278,7 +328,9 @@ function Dialog() {
     : s.dialog === 'save'
       ? 'Save project'
       : s.dialog === 'help'
-        ? 'Settings & shortcuts'
+        ? phone
+          ? 'Project & settings'
+          : 'Settings & shortcuts'
         : 'Export loop'
   const saveName = factory ? name.trim() + ' (edit)' : name.trim()
   return (
@@ -353,6 +405,7 @@ function Dialog() {
           </form>
         ) : s.dialog === 'help' ? (
           <>
+            {phone && <PhoneMenu />}
             {typeof navigator.requestMIDIAccess === 'function' && (
               <div className="midi">
                 <KeyboardMusic />
@@ -408,7 +461,7 @@ function Dialog() {
 }
 const pages = ['Sound', 'Effects', 'Sequencer'] as const
 function TouchNav() {
-  const pattern = activePattern()
+  const selected = s.page === 'Shape' ? 'Sound' : s.page
   return (
     <nav className="touch-nav" aria-label="Instrument views">
       {pages.map((name, i) => {
@@ -416,7 +469,7 @@ function TouchNav() {
         return (
           <button
             key={name}
-            aria-pressed={s.page === name}
+            aria-pressed={selected === name}
             onClick={() => {
               s.page = name
               s.focus = false
@@ -429,23 +482,7 @@ function TouchNav() {
         )
       })}
       <div className="spacer" />
-      <button
-        className="mini-grid"
-        aria-label="Show playing pattern"
-        onClick={() => {
-          s.page = 'Sequencer'
-          notify()
-        }}
-      >
-        <b>{patterns[pattern]}</b>
-        <span>
-          {s.song.patterns[pattern].map((lane, t) =>
-            lane.map((step, i) => (
-              <i key={t * 16 + i} style={{ background: s.step === i ? '#fff' : step ? colors[t] : undefined }} />
-            )),
-          )}
-        </span>
-      </button>
+      <PatternMonitor />
       <button title="Rewind" aria-label="Rewind" onClick={stop}>
         <SkipBack />
       </button>
@@ -455,10 +492,11 @@ function TouchNav() {
 
 function App() {
   useInstrument()
+  const layout = usePhoneLayout()
   const grid = touch && s.page === 'Sequencer'
   return (
     <main
-      className={touch ? 'touch' : undefined}
+      className={layout ? 'touch phone ' + layout : touch ? 'touch' : undefined}
       onContextMenu={(e) => e.preventDefault()}
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
@@ -467,19 +505,25 @@ function App() {
         if (file) clipDrop(file, s.slot)
       }}
     >
-      <Topbar />
-      {touch && <TouchNav />}
-      <div className="workspace">
-        {!grid && (
-          <div className="sound">
-            <Source />
-            {(!touch || s.page === 'Sound') && <Modulators />}
-            {(!touch || s.page === 'Effects') && <Effects />}
+      <Topbar phone={!!layout} />
+      {layout ? (
+        <PhoneStudio wide={layout === 'wide'} />
+      ) : (
+        <>
+          {touch && <TouchNav />}
+          <div className="workspace">
+            {!grid && (
+              <div className="sound">
+                <Source />
+                {(!touch || s.page === 'Sound' || s.page === 'Shape') && <Modulators />}
+                {(!touch || s.page === 'Effects') && <Effects />}
+              </div>
+            )}
+            {(!touch || grid) && <Grid />}
+            <Keyboard />
           </div>
-        )}
-        {(!touch || grid) && <Grid />}
-        <Keyboard />
-      </div>
+        </>
+      )}
       {s.cell && (
         <>
           <div className="shield" onPointerDown={() => dialog('')} />
@@ -487,7 +531,7 @@ function App() {
         </>
       )}
       {s.routing && <Routing />}
-      {s.dialog && <Dialog />}
+      {s.dialog && <Dialog key={s.dialog} phone={!!layout} />}
       {s.message && <div className="toast">{s.message}</div>}
     </main>
   )
