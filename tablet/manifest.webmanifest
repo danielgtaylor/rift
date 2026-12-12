@@ -1,0 +1,11 @@
+{
+  "id": "./",
+  "name": "Rift",
+  "short_name": "Rift",
+  "display": "standalone",
+  "start_url": "./",
+  "scope": "./",
+  "theme_color": "#161921",
+  "background_color": "#0d0f14",
+  "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png" }]
+}

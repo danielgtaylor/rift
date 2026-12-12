@@ -1,0 +1,92 @@
+import SwiftUI
+import WebKit
+import AVFAudio
+
+@main
+struct RiftApp: App {
+    var body: some Scene {
+        WindowGroup {
+            Instrument()
+                .preferredColorScheme(.dark)
+                .background(Color(red: 0.05, green: 0.06, blue: 0.08).ignoresSafeArea())
+        }
+    }
+}
+
+struct Instrument: UIViewControllerRepresentable {
+    func makeCoordinator() -> Bridge { Bridge() }
+
+    func makeUIViewController(context: Context) -> UIViewController {
+        let host = UIViewController()
+        let config = WKWebViewConfiguration()
+        config.mediaTypesRequiringUserActionForPlayback = []
+        config.allowsInlineMediaPlayback = true
+        config.userContentController.addScriptMessageHandler(context.coordinator, contentWorld: .page, name: "shareWav")
+        let view = WKWebView(frame: .zero, configuration: config)
+        context.coordinator.presenter = host
+        view.navigationDelegate = context.coordinator
+        view.isOpaque = false
+        view.scrollView.bounces = false
+        view.scrollView.contentInsetAdjustmentBehavior = .never
+        view.isMultipleTouchEnabled = true
+        host.view = view
+        try? AVAudioSession.sharedInstance().setCategory(.playback, options: [.mixWithOthers])
+        context.coordinator.load(view)
+        return host
+    }
+
+    func updateUIViewController(_ controller: UIViewController, context: Context) {}
+
+    @MainActor
+    final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
+        weak var presenter: UIViewController?
+        // A stable, private origin for IndexedDB and AudioWorklet. WebKit receives
+        // the entire response from the app bundle. No connection is made.
+        private let origin = URL(string: "https://rift.invalid/")!
+
+        func load(_ view: WKWebView) {
+            guard let file = Bundle.main.url(forResource: "index", withExtension: "html"),
+                  let html = try? String(contentsOf: file, encoding: .utf8) else {
+                view.loadHTMLString("Rift's resources are missing. Rebuild the iPad package.", baseURL: origin)
+                return
+            }
+            view.loadSimulatedRequest(URLRequest(url: origin), responseHTML: html)
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { load(webView) }
+
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            decisionHandler(action.request.url == origin ? .allow : .cancel)
+        }
+
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
+                                   replyHandler: @escaping (Any?, String?) -> Void) {
+            guard let host = presenter, message.frameInfo.isMainFrame,
+                  message.frameInfo.securityOrigin.host == origin.host,
+                  let body = message.body as? [String: String], let encoded = body["audio"],
+                  let audio = Data(base64Encoded: encoded), audio.starts(with: "RIFF".utf8),
+                  let name = body["name"], name.hasSuffix(".wav") else {
+                replyHandler(nil, "Invalid audio")
+                return
+            }
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            let file = folder.appendingPathComponent(name.replacingOccurrences(of: "/", with: "-"))
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try audio.write(to: file)
+                let share = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+                share.popoverPresentationController?.sourceView = host.view
+                share.popoverPresentationController?.sourceRect = CGRect(x: host.view.bounds.midX,
+                    y: host.view.bounds.midY, width: 1, height: 1)
+                share.completionWithItemsHandler = { _, _, _, _ in
+                    try? FileManager.default.removeItem(at: folder)
+                }
+                host.present(share, animated: true)
+                replyHandler(nil, nil)
+            } catch {
+                replyHandler(nil, error.localizedDescription)
+            }
+        }
+    }
+}

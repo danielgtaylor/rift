@@ -1,0 +1,227 @@
+import {
+  type Song,
+  clamp,
+  synthCount,
+  gateSeconds,
+  stepDuration,
+  audible,
+  patternIndex,
+  sampleIds,
+} from './model.ts'
+import { makeSample, tau } from './sound.ts'
+import { Rack } from './effects.ts'
+
+import { Synth } from './synth.ts'
+import { effectSlots } from './modulation.ts'
+interface Hit {
+  track: number
+  data: Float32Array
+  position: number
+  velocity: number
+  age: number
+}
+export class Engine {
+  rate: number
+  song: Song
+  rack: Rack
+  samples: Float32Array[]
+  synths: Synth[]
+  fx: Song['fx']
+  hits: Hit[] = []
+  playing = false
+  metro = false
+  step = -1
+  pattern = 0
+  remaining = 0
+  duration = 0
+  tick = 0
+  beat = 0
+  bend = 0
+  mod = 0
+  click = 0
+  clickHz = 0
+  gain = 0
+  onStep?: (step: number, pattern: number, mask: number) => void
+  constructor(song: Song, rate: number) {
+    this.song = song
+    this.fx = song.fx.map((f) => ({ ...f }))
+    this.rate = rate
+    this.synths = Array.from({ length: synthCount }, () => new Synth(rate))
+    this.rack = new Rack(rate)
+    this.samples = []
+    for (const id of sampleIds) this.samples[id] = makeSample(id, rate)
+  }
+  sync(song: Song) {
+    this.song = song
+    // Muting or soloing also cuts notes already sustained over a step boundary.
+    for (let t = 0; t < synthCount; t++) {
+      if (!audible(song, t)) this.synths[t].off('seq')
+    }
+    for (let t = 0; t < song.tracks.length; t++) {
+      if (!audible(song, t)) this.mask &= ~(1 << t)
+    }
+  }
+  start() {
+    this.silence()
+    this.playing = true
+    this.step = -1
+    this.remaining = 0
+    this.beat = 0
+    this.pattern = this.song.pattern
+  }
+  resume() {
+    // Resume the musical clock at the same fraction of the paused step.
+    this.playing = true
+    this.beat = ((this.pattern - this.song.pattern + 4) % 4) * 4
+    for (let n = 0; n <= this.step; n++)
+      this.beat += (stepDuration(this.song.bpm, this.song.swing, n) * this.song.bpm) / 60
+    this.beat -= (this.remaining * this.song.bpm) / (60 * this.rate)
+  }
+  pause() {
+    this.playing = false
+    this.hits.length = 0
+    this.click = 0
+    this.off('seq')
+  }
+  stop() {
+    this.playing = false
+    this.step = -1
+    this.click = 0
+    this.silence()
+  }
+  silence() {
+    this.hits.length = 0
+    for (const synth of this.synths) synth.off()
+  }
+  note(note: number, velocity: number, id: string, gate = Infinity, part = 0, bend = 0, bendStart = 0.5) {
+    this.synths[part].note(note, velocity, id, gate, bend, bendStart, this.rate)
+  }
+  off(id: string) {
+    for (const synth of this.synths) synth.off(id)
+  }
+  hit(track: number, velocity: number) {
+    const t = this.song.tracks[track],
+      data = this.samples[t.sample]
+    if (!data) return
+    if (this.hits.length >= 32) this.hits.shift()
+    this.hits.push({
+      track,
+      data,
+      velocity,
+      position: t.reverse ? t.end * data.length - 1 : t.trim * data.length,
+      age: 0,
+    })
+  }
+  advance() {
+    const s = this.song
+    if (this.step === 15 && s.chain) this.pattern = patternIndex(this.pattern + 1)
+    if (!s.chain) this.pattern = s.pattern
+    this.step = (this.step + 1) % 16
+    this.duration = stepDuration(s.bpm, s.swing, this.step) * this.rate
+    this.remaining += this.duration
+    this.tick = 0
+    let mask = 0
+    const rows = s.patterns[this.pattern]
+    for (let t = 0; t < rows.length; t++) {
+      const cell = rows[t][this.step]
+      if (cell && audible(s, t) && (cell.chance === 1 || Math.random() < cell.chance)) mask |= 1 << t
+    }
+    this.mask = mask
+    if (this.metro && this.step % 4 === 0) {
+      this.click = 0.32
+      this.clickHz = this.step === 0 ? 1660 : 1140
+    }
+    this.onStep?.(this.step, this.pattern, mask)
+  }
+  mask = 0
+  trigger() {
+    const rows = this.song.patterns[this.pattern]
+    for (let t = 0; t < rows.length; t++) {
+      if (!(this.mask & (1 << t))) continue
+      const cell = rows[t][this.step]
+      if (!cell || this.tick % (12 / cell.repeats) !== 0) continue
+      if (t < synthCount)
+        for (const pitch of cell.notes)
+          this.note(
+            pitch,
+            cell.velocity,
+            'seq',
+            (gateSeconds(this.song, this.step, cell.gate) * this.rate) / cell.repeats,
+            t,
+            cell.bend,
+            cell.bendStart,
+          )
+      else this.hit(t, cell.velocity)
+    }
+    this.tick++
+  }
+  control() {
+    const s = this.song
+    for (let t = 0; t < synthCount; t++)
+      this.synths[t].control(s.parts[t], s.tracks[t], this.beat, this.rate, this.bend, this.mod)
+    // FX are on the master bus, with modulation summed from both instruments.
+    const a = this.synths[0].modulation.values,
+      b = this.synths[1].modulation.values
+    for (let i = 0; i < this.fx.length; i++) {
+      const base = s.fx[i],
+        fx = this.fx[i],
+        k = effectSlots[i],
+        sync = i === 2 || i === 4
+      fx.on = base.on
+      fx.mix = clamp(base.mix + (a[k] + b[k]) * 0.5)
+      fx.a = sync ? base.a : clamp(base.a + (a[k + 1] + b[k + 1]) * 0.5)
+      const last = k + (sync ? 1 : 2)
+      fx.b = clamp(base.b + (a[last] + b[last]) * 0.5)
+    }
+  }
+  render(left: Float32Array, right: Float32Array) {
+    const s = this.song,
+      rate = this.rate,
+      beatInc = s.bpm / (60 * rate)
+    for (let i = 0; i < left.length; i++) {
+      if (this.playing) {
+        if (this.remaining <= 0) this.advance()
+        if (this.tick < 12 && this.remaining <= this.duration * (1 - this.tick / 12)) this.trigger()
+        this.remaining--
+      }
+      if ((i & 15) === 0) this.control()
+      let l = 0,
+        r = 0
+      for (let t = 0; t < synthCount; t++) {
+        const synth = this.synths[t]
+        synth.render(s.parts[t], rate)
+        l += synth.outL
+        r += synth.outR
+      }
+      for (let j = this.hits.length - 1; j >= 0; j--) {
+        const h = this.hits[j],
+          t = s.tracks[h.track],
+          data = h.data,
+          at = h.position
+        const start = t.trim * data.length,
+          end = t.end * data.length
+        if (at < start || at >= end) {
+          this.hits.splice(j, 1)
+          continue
+        }
+        const a = Math.floor(at),
+          raw = data[a] + ((data[a + 1] ?? 0) - data[a]) * (at - a)
+        const y = raw * t.volume * h.velocity * Math.min(1, h.age / 18, (end - at) / 75, (at - start) / 75)
+        l += y * (1 - Math.max(0, t.pan))
+        r += y * (1 + Math.min(0, t.pan))
+        h.age++
+        h.position += (t.reverse ? -1 : 1) * 2 ** (t.tune / 12)
+      }
+      this.rack.process(l, r, s, this.beat, this.fx)
+      let click = 0
+      if (this.click > 0.0001) {
+        click = this.click * Math.sin((tau * this.clickHz * this.beat) / (beatInc * rate))
+        this.click *= 0.993
+      }
+      this.gain += (s.volume * 1.42 - this.gain) * 0.002
+      left[i] = Math.tanh(this.gain * (this.rack.left + click))
+      right[i] = Math.tanh(this.gain * (this.rack.right + click))
+      this.beat += beatInc
+    }
+  }
+}

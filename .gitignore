@@ -1,0 +1,12 @@
+node_modules/
+dist/
+dist-web/
+release/
+.DS_Store
+*.log
+.env*
+*.mobileprovision
+*.p12
+xcuserdata/
+*.xcuserstate
+/FAMILY.md

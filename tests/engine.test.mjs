@@ -1,0 +1,146 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { preset, presets, stepDuration } from '../src/model.ts'
+import { Engine } from '../src/engine.ts'
+import { renderLoop } from '../src/export.ts'
+
+test('swing preserves the beat and a chain advances after 16 steps', () => {
+  const song = preset()
+  song.chain = true
+  const { bpm, swing } = song
+  const pair = stepDuration(bpm, swing, 0) + stepDuration(bpm, swing, 1)
+  assert.ok(Math.abs(pair - 30 / bpm) < 1e-9)
+  const engine = new Engine(song, 24000)
+  const steps = []
+  engine.onStep = (step, pattern) => steps.push([step, pattern])
+  engine.start()
+  const frames = Math.ceil((24000 * 240) / bpm) + 1
+  engine.render(new Float32Array(frames), new Float32Array(frames))
+  assert.deepEqual(steps.slice(-2), [
+    [15, 0],
+    [0, 1],
+  ])
+})
+
+test('every factory preset produces finite audible stereo output', () => {
+  for (const [index, { name }] of presets.entries()) {
+    const engine = new Engine(preset(index), 24000)
+    engine.start()
+    const channels = [new Float32Array(6000), new Float32Array(6000)]
+    engine.render(...channels)
+    for (const data of channels) {
+      assert.ok(data.every(Number.isFinite), name)
+      assert.ok(
+        data.some((v) => Math.abs(v) > 0.02),
+        name,
+      )
+    }
+  }
+})
+
+test('a released voice ends and slow one-bar delay stays in bounds', () => {
+  const song = preset()
+  song.bpm = 50
+  song.fx[2].a = 0
+  const engine = new Engine(song, 24000)
+  engine.note(60, 0.8, 'held')
+  engine.render(new Float32Array(1000), new Float32Array(1000))
+  engine.off('held')
+  const left = new Float32Array(8000)
+  engine.render(left, new Float32Array(8000))
+  assert.equal(engine.synths[0].voices.length, 0)
+  assert.ok(left.every(Number.isFinite))
+})
+
+test('WAV has the requested length and respects mutes', () => {
+  const song = preset()
+  song.tracks.forEach((track) => (track.mute = true))
+  const data = renderLoop(song, [], 24000)
+  assert.equal(data.byteLength, 44 + 4 * Math.round((24000 * 240) / song.bpm))
+  assert.equal(Buffer.from(data, 0, 4).toString(), 'RIFF')
+  assert.ok(new Int16Array(data, 44).every((v) => v === 0))
+})
+
+test('both parts play, sustain through swing, bend independently and release', () => {
+  const song = preset(),
+    engine = new Engine(song, 24000)
+  song.bpm = 120
+  song.swing = 0.4
+  const step = song.patterns[0][0][0]
+  Object.assign(step, { gate: 2, bend: 12, bendStart: 0 })
+  engine.start()
+  const render = (n) => engine.render(new Float32Array(n), new Float32Array(n))
+  render(3000)
+  const [lead, bass] = engine.synths
+  assert.equal(lead.voices[0].gate, 6000)
+  assert.ok(Math.abs(lead.voices[0].glide - 6) < 0.1)
+  assert.equal(bass.voices[0].glide, 0)
+  render(3024)
+  assert.equal(lead.voices[0].stage, 3)
+  assert.notEqual(bass.voices[0].stage, 3)
+})
+
+test('random holds per step, and two LFOs sum multiple signed routes', async () => {
+  const { lfo, lfoValue, Modulation } = await import('../src/modulation.ts')
+  const random = lfo(0, 1, 3, 4),
+    stepper = lfo(0, 0.5, 3, 5)
+  assert.equal(lfoValue(random, 0.01), lfoValue(random, 0.12))
+  assert.notEqual(lfoValue(random, 0.01), lfoValue(random, 0.13))
+  random.smooth = stepper.smooth = 0
+  stepper.steps[0] = 0.8
+  stepper.routes.push({ slot: 10, amount: -1 })
+  const m = new Modulation()
+  m.update([random, stepper], 0, 1 / 3000)
+  assert.ok(Math.abs(m.values[0] - lfoValue(random, 0) - 0.4) < 1e-6)
+  assert.ok(Math.abs(m.values[10] + 0.4) < 1e-6)
+})
+
+test('chained grooves have four distinct bars and self-contained kits', async () => {
+  const { firstArrangement, sampleIds } = await import('../src/model.ts')
+  for (let i = firstArrangement; i < presets.length; i++) {
+    const song = preset(i)
+    assert.ok(song.chain)
+    assert.equal(new Set(song.patterns.map((bar) => JSON.stringify(bar))).size, 4)
+    for (const track of song.tracks.slice(2)) {
+      assert.ok(sampleIds.includes(track.sample))
+      assert.ok(track.sample < 20 || track.sample > 25, 'reserved clip ID')
+    }
+    for (const bar of song.patterns) {
+      assert.equal(bar.length, 7)
+      assert.ok(bar.every((row) => row.length === 16))
+      assert.ok(bar[0].some(Boolean) && bar[1].some(Boolean))
+    }
+  }
+})
+
+const power = (data) => data.reduce((sum, x) => sum + x * x, 0) / data.length
+
+test('Downstroke plays separate stereo takes, palm mutes soft hits and sustains hard ones', () => {
+  const song = preset(presets.findIndex((p) => p.name === 'Ironclad'))
+  song.bypass = true
+  const engine = new Engine(song, 24000)
+  const left = new Float32Array(7200),
+    right = new Float32Array(left.length)
+  engine.note(38, 0.65, 'muted')
+  engine.render(left, right)
+  assert.ok(power(left.subarray(0, 1200)) > 0.001)
+  assert.ok(left.some((v, i) => Math.abs(v - right[i]) > 0.1))
+  assert.ok(power(left.subarray(6000)) < 0.0001)
+  engine.off('muted')
+  engine.note(38, 0.96, 'open')
+  engine.render(left, right)
+  assert.ok(power(left.subarray(6000)) > 0.001)
+})
+
+test('Rift Hazard leaves a break before the kick and sub drop in C', () => {
+  const song = preset(presets.findIndex((p) => p.name === 'Rift Hazard'))
+  song.pattern = 1
+  const engine = new Engine(song, 24000)
+  const bar = Math.round((24000 * 240) / song.bpm)
+  const data = new Float32Array(bar + 4800)
+  engine.start()
+  engine.render(data, new Float32Array(data.length))
+  assert.equal(engine.pattern, 2)
+  assert.ok(power(data.subarray(bar)) > 20 * power(data.subarray(bar - 3600, bar)))
+  assert.ok(engine.synths[1].voices.some((v) => v.note === 29))
+})

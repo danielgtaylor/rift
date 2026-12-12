@@ -1,0 +1,100 @@
+# Rift
+
+[**Play Rift in your browser**](https://danielgtaylor.github.io/rift/) · [Install on iPad](#install-on-ipad) · [Build from source](#development)
+
+Rift is a polyphonic wavetable synth, sampler and step sequencer for desktop and iPad. Layer two independent synths and five sample tracks, draw modulation, punch in glitch effects and export a stereo WAV. The audio engine runs locally. No account or plug-ins required.
+
+![Rift playing Neon Drift with the oscillator, filter spectrum, effects, sequencer and keyboard visible](docs/rift.png)
+
+## Play your first loop
+
+Open [Rift](https://danielgtaylor.github.io/rift/) and tap **Play** or press **Space** to start Neon Drift. Hold **1** for a stutter on the next snare, switch to **2** for reverse, and release to drop back into the groove. **3** crushes the sound and **4** slows it to a stop. On a touchscreen, hold the corresponding **Punch FX** pad.
+
+Click the preset name to pick one of 16 starting points. Each selection loads the entire arrangement and keeps the current master volume. To keep your beat and samples, choose a patch from the instrument list on Lead or Bass. If Rift restores an older session, choose a factory preset again to get its updated sound. Use the dice on the synth to change one oscillator or the dice on the sequencer to make a new groove. Undo with **⌘Z**.
+
+## Install on iPad
+
+Open [Rift in Safari](https://danielgtaylor.github.io/rift/), tap **Share → More → Add to Home Screen**, turn on **Open as Web App** and tap **Add**. Launch the icon once while online so the instrument can finish caching. [Apple’s Home Screen guide](https://support.apple.com/en-gb/guide/ipad/ipad8f1f7a29/ipados) covers the installation steps.
+
+Play chords with multiple fingers. Tap **Sound**, **Effects** or **Sequencer** to change views. The moving pattern also opens the sequencer. Drag to paint steps, or enable **Edit steps** and tap a note to change length, pitch or bend. Use the LFO target menu to assign modulation.
+
+Rift saves songs and samples in local storage on your device. It has no account system or upload service. Browsers, installed web apps and standalone apps can have separate libraries. Clearing site data can remove projects and offline files. Export a WAV to keep a recording of a track.
+
+## Four-bar grooves
+
+These four presets play all four bars by default. Select A, B, C or D to loop one bar, then click the chain icon to bring back the full arrangement.
+
+| Groove | Style | BPM | Try this |
+| --- | --- | --- | --- |
+| Ironclad | Metal | 168 | Solo Lead. Shift-scroll a step to try a palm mute below 70% velocity or a ringing power chord above 83%. |
+| Factory Reset | Industrial techno-rock | 134 | Edit Lead → LFO 2 to change the glitch gate and distortion rhythm. Tap the Scrapyard pad to layer more grit. |
+| Rift Hazard | Dubstep | 144 | Follow the roll in B to the drop at C. Loop C and paint Bass → LFO 1 to reshape the growls. |
+| Starfall Sprint | Video game | 162 | Select pattern D and change the final note’s octave bend. |
+
+## Lead and Bass
+
+Both play at the same time. Click a track name or the **Lead** or **Bass** tab to choose which instrument the keyboard, MIDI input and recorder control. Each part has its own keyboard octave, oscillators, filter, envelope and two LFOs. Both parts and all five sample pads feed the effects rack.
+
+The keyboard icon in the waveform display opens the instrument list. Pick any of 26 patches for either part without changing the other part or the pattern. Try **Copper Bells** over **Deep Sub**, **Bamboo Air** over **Nylon String**, or **Pixel Arp** over **Wobble**. Use the waveform menu on the left to change just one oscillator.
+
+## Modulation
+
+- Drag **LFO 1** or **LFO 2** by its tab onto a highlighted knob or effect mix slider. Leave Filter or Envelope open to reach its knobs. Assign the same LFO to multiple targets, or both LFOs to one knob.
+- Right-click the destination to adjust either amount, invert it with a negative value, or remove the connection. The moving dot shows the combined modulation. Click an LFO tab to edit it and use its targets button for a list of connections.
+- **Random** gives eight fresh, held values each cycle. **Stepper** repeats eight values you paint directly on the graph. Rate sets the length of a complete cycle. Smooth softens transitions.
+- Each glowing point in **Envelope** follows one voice through attack, decay, sustain and release. Hold a chord and release one key at a time to see the voices separate.
+
+## Sound design
+
+- Drag the wave vertically to scan through a table and horizontally to warp it. Try OSC B an octave below OSC A. The stacked and flat views show the selected oscillator. Sources such as FM Bell, Plucked String and Breath also change over the lifetime of a note.
+- Choose **Amp Stack** for sampled electric guitar. Drag the display vertically for Tone and horizontally for amp Gain. The bright line follows the cabinet output as you play. Unison at 2v plays a different take on each side. In **Downstroke**, OSC B adds the fifth. Turn it off for single-note riffs.
+- Drag the point on the filter to set cutoff and resonance. Its background spectrum shows the master output. Open **Envelope** for amplitude ADSR or **LFO** to modulate cutoff, position, pitch, or volume.
+- Drag knobs vertically, hold **Shift** for small adjustments, or double-click to reset. Click an effect icon to switch it on, click the name for parameters, and drag its dotted handle to reorder it.
+- Play the on-screen keyboard or the computer keys shown on it. Use **[** and **]** to change octave. Use the settings button to connect MIDI inputs. Note velocity, pitch bend, and CC1 are supported.
+
+## Samples and recording
+
+- Click a sample track name or **Sampler**. Tap a pad or press **Z X C V B**. Pick one of 32 sounds, drop audio on a pad, or use **Import**. Clips are downmixed to mono at 48 kHz and limited to 60 seconds.
+- **Mic** asks for microphone access. **Resample** records the output including punch effects. Press the same button to stop and load the recording onto the selected pad. Recording stops automatically after 59 seconds.
+- Drag the ends of a waveform to trim. Double-click to restore the full sample. Tune or reverse it, and use the track's three-dot menu for volume and pan.
+
+## Sequencing and export
+
+- Click or drag across steps to paint or erase. Scroll a synth step to change pitch. Scroll a pad step or Shift-scroll a synth step for velocity. Right-click or Shift-click to edit a step, add chord tones, or change probability and repeats.
+- Drag the right edge of a Lead or Bass note horizontally to shorten or extend it. The line under the pitch shows short lengths and shaded cells show held notes. Drag vertically from the same edge to bend up or down. Double-click the edge to reset.
+- Right-click for finer control. Length ranges from 1/16 of a step to 16 steps. Bend moves up or down by up to 24 semitones. **Start bend** sets where the slide begins as a percentage of the note length. The starting pitch, duration and bend apply to the step, including its chord tones.
+- Press **R** to record keys and pads into the current sixteenth-note steps. Press **R** again to disarm. **Space** pauses or resumes. **Shift + Space** rewinds.
+- Select patterns A through D, click the copy icon then a destination, or turn on the chain icon to cycle all four. M and S mute or solo tracks in the sequence. Click a track icon to audition it.
+- **⌘S** saves a named project with its audio in the local app library. The last working session also autosaves. Browser development sessions use separate storage.
+- The download button exports the pattern or chain as a 48 kHz, 16-bit stereo WAV to Downloads. Export renders the sequencer and effects with a warm-up pass. Capture live playing with **Resample** first.
+
+## Development
+
+Use Node.js 24 and npm. Run `npm ci`, then choose a command.
+
+| Command | Result |
+| --- | --- |
+| `npm run dev` | Start the local Vite development server. |
+| `npm test` | Run the lightweight Node audio tests. |
+| `npm run build:web` | Create the installable web app in `dist-web/`. Serve it over HTTPS or localhost. |
+| `npm start` | Build and launch the Electron desktop app. |
+| `npm run package` | Package for the current OS and CPU. The macOS build uses local signing and has no notarization. |
+| `npm run package:tablet` | On macOS, generate the standalone iPad Xcode project and zipped web app. |
+
+For the standalone iPad app, open the generated `release/<version>/Rift-iPad/Rift.xcodeproj` and select a signing team and your device in Xcode. Rebuilding the same release keeps the selected team. [Apple’s Personal Team limits](https://developer.apple.com/help/account/basics/about-your-developer-account) apply to free device signing.
+
+### GitHub Pages
+
+The [Pages workflow](.github/workflows/pages.yml) runs the tests and builds the site on pull requests and pushes to `main`. Successful builds on `main` publish only `dist-web/`. To host a fork, choose **Settings → Pages → Build and deployment → Source → GitHub Actions**, then run the workflow. The manifest, audio workers and offline cache work under a repository subpath. See [GitHub’s Pages workflow guide](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).
+
+### Source layout
+
+Realtime playback and the export worker share `src/engine.ts`, `src/synth.ts`, `src/modulation.ts`, `src/effects.ts` and `src/sound.ts`. The instrument bank is in `src/patches.ts`. Factory grooves and pattern types are in `src/model.ts`. Four-bar arrangements live in `src/arrangements.ts` and additional drum voices in `src/drums.ts`. React controls communicate with the engine through `src/store.ts` and `src/audio.ts`.
+
+## License and credits
+
+Rift’s original source, presets and artwork are available under the [MIT License](LICENSE). React, Lucide, Inter and Space Grotesk retain their own licenses. The [runtime notices](https://danielgtaylor.github.io/rift/licenses.txt) are assembled from the installed dependencies during the build.
+
+Amp Stack uses 22 bridge pickup recordings from [FreePats FSBS Electric Guitar Direct](https://freepats.zenvoid.org/ElectricGuitar/clean-electric-guitar.html#FSBS_Direct), released under [CC0](public/FreePats-CC0.txt). The recordings in `src/assets/bridge.json` are trimmed to the pick attack with crossfaded sustain loops and stored as base64-encoded 24 kHz mono signed 16-bit little-endian PCM. `src/guitar.ts` applies palm damping, distortion and cabinet filtering in real time.
+
+The prepared bank ships with the source. To regenerate it, extract the 2022-09-11 SFZ + FLAC release of FSBS Direct. In a Python environment with NumPy, SciPy and SoundFile, run `python tools/bridge.py /path/to/samples/bridge` from the repository root.

@@ -1,0 +1,369 @@
+/* Keep the keyboard and momentary pads under the same fingers on every page. */
+.tablet {
+  --gap: clamp(8px, 1.25vh, 14px);
+  --head: clamp(48px, 6.4vh, 60px);
+  --text: clamp(13px, 1.45vw, 17px);
+  --dial: clamp(50px, min(7.6vh, 6vw), 84px);
+  --small: clamp(11px, 1.16vw, 14px);
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+.tablet body {
+  min-width: 700px;
+  min-height: 570px;
+  margin: 0;
+}
+.touch {
+  min-height: 570px;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.touch :is(.knob, .tempo, .graph, .keys, .pads, .grid-row, .wheel, .sample-pads, .effect [draggable], .lfo-tab) {
+  touch-action: none;
+}
+.touch .topbar {
+  height: clamp(56px, 7.8dvh, 76px);
+  gap: 6px;
+}
+.touch .library {
+  width: clamp(200px, 23vw, 320px);
+  height: 42px;
+}
+.touch .library button {
+  min-width: 33px;
+  height: 100%;
+}
+.touch .icon,
+.touch .power,
+.touch .dialog header button,
+.touch .step-edit > div:first-child button {
+  width: 36px;
+  height: 36px;
+}
+.touch :is(.overlay button, .select, .seg button) {
+  min-height: 34px;
+}
+.touch .seg button {
+  min-width: 38px;
+}
+.touch .transport button {
+  height: 42px;
+  min-width: 42px;
+}
+.touch .transport .play {
+  width: 58px;
+}
+.touch .touch-nav {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: var(--gap) var(--pad) 0;
+}
+.touch-nav button,
+.edit-steps {
+  padding: 0 1.05em;
+  min-height: 40px;
+  font-weight: 650;
+  color: #a6aec1;
+  border: 1px solid var(--line);
+  background: #181e28;
+  border-radius: 8px;
+}
+.touch-nav button[aria-pressed='true'],
+.edit-steps[aria-pressed='true'] {
+  color: var(--aqua);
+  background: #193534;
+  border-color: #336961;
+}
+.touch-nav .mini-grid {
+  gap: 12px;
+  padding-inline: 12px;
+}
+.mini-grid b {
+  color: var(--aqua);
+  font-family: Space;
+}
+.mini-grid span {
+  display: grid;
+  grid-template-columns: repeat(16, minmax(0, 1fr));
+  gap: 1px 2px;
+  width: min(23vw, 340px);
+}
+.mini-grid i {
+  height: 3px;
+  background: #394352;
+  border-radius: 1px;
+}
+.touch .workspace {
+  grid-template-rows: minmax(0, 1fr) clamp(125px, 27dvh, 280px);
+}
+.touch .sound {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+}
+.touch :is(.source, .mods) header {
+  gap: 10px;
+}
+.touch .tab {
+  font-size: 1.05em;
+  gap: 5px;
+}
+.touch .mods .tab {
+  font-size: 1em;
+}
+.touch .knob {
+  font-size: 0.91em;
+}
+.touch .section-body {
+  gap: var(--gap);
+  padding: var(--gap);
+}
+.touch :is(.sample-bar, .sample-params) button {
+  height: 37px;
+}
+.touch .sampler .hint,
+.touch .source .hint,
+.touch .grid-hint,
+.touch .key span,
+.touch .pads kbd,
+.touch .sample-pads kbd {
+  display: none;
+}
+.touch input[type='range'] {
+  height: 28px;
+}
+.touch input[type='range']::-webkit-slider-thumb {
+  width: 18px;
+  height: 18px;
+  margin-top: -7px;
+}
+.touch :is(input[type='number'], input[type='text'], select) {
+  font-size: 16px;
+}
+.touch .fxicon {
+  width: 35px;
+}
+.touch .effect {
+  padding-inline: 10px;
+  gap: 10px;
+}
+.touch .effect > div:first-child {
+  width: 28px;
+  height: 100%;
+}
+.touch .performance {
+  grid-template-columns: minmax(0, 1fr) 22%;
+}
+.touch .pads {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.touch .pads button,
+.touch .sample-pads button {
+  font-size: 0.92em;
+}
+.touch .pads button {
+  gap: 4px;
+  line-height: 1.1;
+  padding-inline: 4px;
+}
+.touch .pads svg {
+  flex-shrink: 0;
+  width: clamp(18px, 2vw, 32px);
+}
+.touch .key {
+  font-size: 14px;
+}
+.touch .key > * {
+  pointer-events: none;
+}
+.touch .octave button {
+  width: 32px;
+  height: 35px;
+}
+.touch .wheel {
+  width: 33px;
+}
+.touch .grid-row {
+  grid-template-columns: clamp(176px, 20vw, 280px) repeat(16, minmax(0, 1fr));
+  gap: 4px;
+}
+.touch .track {
+  gap: 4px;
+  margin-right: 0;
+}
+.touch .track .ms,
+.touch .mix,
+.touch .track-icon {
+  width: clamp(24px, 2.7vw, 38px);
+  max-height: 42px;
+}
+.touch .track-name {
+  height: 100%;
+  margin: 0;
+}
+.touch .note-edge {
+  min-width: 10px;
+}
+.touch .step-edit {
+  width: 320px;
+  max-height: 94dvh;
+  overflow-y: auto;
+}
+.touch .step-edit :is(.durations, .notes, .pitch-edit) button {
+  min-height: 34px;
+}
+.touch .step-edit label,
+.touch .step-edit > div {
+  margin-block: 6px;
+}
+.touch .popover label input {
+  max-width: 138px;
+}
+.touch .dialog,
+.touch .routing,
+.touch .step-edit {
+  touch-action: pan-y;
+}
+.touch .dialog {
+  max-height: 94dvh;
+}
+@media (max-height: 685px) {
+  .touch .workspace {
+    grid-template-rows: minmax(0, 1fr) 132px;
+  }
+  .touch .punches h2,
+  .touch .octave > span {
+    display: none;
+  }
+  .touch .knob {
+    gap: 0;
+  }
+  .touch .keyboard {
+    padding: 7px;
+  }
+  .touch .source .sample-bar button {
+    height: 30px;
+  }
+  .touch .sequence {
+    gap: 3px;
+  }
+}
+@media (max-width: 980px) {
+  .touch .topbar .sep,
+  .touch .scope,
+  .touch .brand svg,
+  .touch .sequencer header .sep {
+    display: none;
+  }
+  .touch .topbar {
+    gap: 3px;
+  }
+  .touch .volume {
+    gap: 4px;
+    width: 85px;
+  }
+  .touch .brand {
+    font-size: 18px;
+  }
+  .touch .sequencer header {
+    gap: 2px;
+  }
+  .touch .grid-row {
+    gap: 2px;
+  }
+  .touch .sequence {
+    padding-inline: 6px;
+  }
+  .touch .step {
+    font-size: 10px;
+  }
+  .touch .step .note-edge {
+    display: none;
+  }
+  .touch .note-text {
+    padding: 0;
+  }
+  .touch .swing {
+    gap: 5px;
+  }
+  .touch .punches h2 small {
+    display: none;
+  }
+  .touch .touch-nav button,
+  .touch .edit-steps {
+    padding-inline: 9px;
+  }
+  .touch .sample-bar .select {
+    max-width: 45%;
+  }
+  .touch .keyboard {
+    gap: 6px;
+  }
+  .touch .wheel {
+    width: 26px;
+  }
+  .touch .osc button {
+    padding: 0 4px;
+  }
+  .touch .source header,
+  .touch .mods header {
+    gap: 4px;
+  }
+  .touch .presets {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (orientation: portrait), (max-width: 880px) and (min-height: 800px) {
+  .tablet {
+    --text: 15px;
+    --dial: clamp(50px, 5.8dvh, 76px);
+  }
+  .touch {
+    min-height: 820px;
+  }
+  .touch .workspace {
+    grid-template-rows: minmax(0, 1fr) 19dvh;
+  }
+  .touch .sound {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+  }
+  .touch .sequencer {
+    font-size: 13px;
+  }
+  .touch .source header,
+  .touch .mods header {
+    gap: 1em;
+  }
+  .touch .knobs {
+    justify-content: space-evenly;
+  }
+  .touch .knob {
+    max-width: 115px;
+  }
+  .touch .swing input {
+    width: 56px;
+  }
+  .touch .sequence {
+    gap: 7px;
+  }
+  .touch .step .note-text em {
+    display: block;
+  }
+}
+@media (max-width: 810px) {
+  .touch .brand {
+    display: none;
+  }
+  .touch .topbar {
+    font-size: 13px;
+  }
+  .touch .library {
+    width: 190px;
+  }
+  .touch .punches h2 small {
+    display: none;
+  }
+}

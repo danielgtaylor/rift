@@ -1,0 +1,560 @@
+import { createRoot } from 'react-dom/client'
+import { useState } from 'react'
+import {
+  ChevronLeft,
+  ChevronRight,
+  ChevronDown,
+  Download,
+  Save,
+  X,
+  Trash2,
+  Volume2,
+  VolumeX,
+  Settings2,
+  Play,
+  Circle,
+  Metronome,
+  FileAudio2,
+  FolderOpen,
+  KeyboardMusic,
+  AudioLines,
+  SlidersHorizontal,
+  Blocks,
+  SkipBack,
+  Pause,
+} from 'lucide-react'
+import { audio, nativeShare } from './audio.ts'
+import {
+  state as s,
+  touch,
+  activePattern,
+  notify,
+  mark,
+  changed,
+  edit,
+  undo,
+  play,
+  record,
+  stop,
+  toast,
+  load,
+  save,
+  remove,
+  panic,
+  init,
+  useInstrument,
+  noteOn,
+  noteOff,
+  changeOctave,
+  punch,
+  hit,
+} from './store.ts'
+import { presets, synthCount, clamp, pianoKeys, pct, colors, patterns } from './model.ts'
+import { Scope } from './Visuals.tsx'
+import { Grid, StepEditor } from './Grid.tsx'
+import { Source, Modulators, Effects, clipDrop } from './Panels.tsx'
+import { Keyboard } from './Keyboard.tsx'
+import { Routing, Slider, drag } from './controls.tsx'
+import './style.css'
+import './tablet.css'
+
+function dialog(type: typeof s.dialog) {
+  s.dialog = type
+  s.cell = null
+  s.routing = null
+  notify()
+}
+let prevVolume = 0.78
+function Topbar() {
+  const song = s.song
+  const cycle = (step: number) => {
+    const idx = presets.findIndex((p) => p.name === song.name)
+    void load((Math.max(0, idx) + step + presets.length) % presets.length)
+  }
+  return (
+    <div className="topbar">
+      <div className="brand">
+        <svg viewBox="0 0 46 30">
+          <path fill="currentColor" d="M0 29 14 1h9L9 29zm12 0L26 1h9L21 29zm12 0L38 1h8L32 29z" />
+        </svg>
+        RIFT
+      </div>
+      <div className="sep" />
+      <div className="library">
+        <button title="Previous preset" onClick={() => cycle(-1)}>
+          <ChevronLeft />
+        </button>
+        <button title="Preset library" onClick={() => dialog('library')}>
+          <span>{song.name}</span>
+          <ChevronDown />
+        </button>
+        <button title="Next preset" onClick={() => cycle(1)}>
+          <ChevronRight />
+        </button>
+      </div>
+      <button className="icon" title="Save project (⌘S)" onClick={() => dialog('save')}>
+        <Save />
+      </button>
+      <div className="spacer" />
+      <div className="transport">
+        <button
+          className={'play ' + (s.playing ? 'playing' : '')}
+          aria-label={s.playing ? 'Pause' : 'Play'}
+          title="Play / pause (Space) · Rewind (Shift + Space)"
+          onClick={play}
+        >
+          {s.playing ? <Pause /> : <Play />}
+        </button>
+        <button
+          title="Record notes & pads (R)"
+          aria-label="Record"
+          className={'rec ' + (s.recording ? 'rec-active' : '')}
+          onClick={record}
+        >
+          <Circle />
+        </button>
+      </div>
+      <div
+        className="tempo"
+        title="Tempo · Drag or scroll · Double-click to enter BPM"
+        onWheel={(e) => edit(() => (song.bpm = clamp(song.bpm - Math.sign(e.deltaY), 50, 220)))}
+        onPointerDown={(e) => {
+          const init = song.bpm
+          mark()
+          drag(e, (x, y) => {
+            song.bpm = clamp(Math.round(init + (x - y) / 2), 50, 220)
+            changed()
+          })
+        }}
+        onDoubleClick={(e) => {
+          e.currentTarget.querySelector('input')?.focus()
+          e.currentTarget.querySelector('input')?.select()
+        }}
+      >
+        <input
+          type="number"
+          key={song.bpm}
+          aria-label="Tempo"
+          min="50"
+          max="220"
+          defaultValue={song.bpm}
+          onBlur={(e) => {
+            const n = Number(e.target.value)
+            edit(() => (song.bpm = n ? clamp(Math.round(n), 50, 220) : song.bpm))
+            e.target.value = String(song.bpm)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur()
+          }}
+        />{' '}
+        BPM
+      </div>
+      <button
+        className={'icon metronome ' + (s.metro ? 'active' : '')}
+        title="Metronome"
+        aria-pressed={s.metro}
+        onClick={() => {
+          s.metro = !s.metro
+          audio.send('metro', { on: s.metro })
+          notify()
+        }}
+      >
+        <Metronome />
+      </button>
+      <div className="spacer" />
+      <Scope />
+      <div className="volume">
+        <button
+          title={song.volume ? 'Mute output' : 'Unmute'}
+          onClick={() => {
+            if (song.volume) {
+              prevVolume = song.volume
+              song.volume = 0
+            } else song.volume = prevVolume
+            changed()
+          }}
+        >
+          {song.volume ? <Volume2 /> : <VolumeX />}
+        </button>
+        <Slider
+          label="Master volume"
+          title={'Master volume · ' + pct(song.volume)}
+          value={song.volume}
+          set={(n) => (song.volume = n)}
+          reset={0.78}
+        />
+      </div>
+      <div className="sep" />
+      <button className="icon" onClick={() => dialog('export')} title="Export WAV">
+        <Download />
+      </button>
+      <button className="icon" onClick={() => dialog('help')} title="Settings & shortcuts">
+        <Settings2 />
+      </button>
+    </div>
+  )
+}
+const shortcuts = touch
+  ? [
+      ['Sound', 'Tap Lead, Bass or Sampler'],
+      ['Piano', 'Play chords with several fingers'],
+      ['Tempo', 'Slide the BPM up or down'],
+      ['Sequencer', 'Tap or paint steps'],
+      ['Edit steps', 'Tap a step to change its notes or length'],
+      ['LFO 1 / 2', 'Tap the target menu to assign knobs'],
+      ['Punch FX', 'Hold a pad, then release'],
+      ['Save', 'Projects stay on this device'],
+    ]
+  : [
+      ['Space', 'Play / pause'],
+      ['Shift + Space', 'Rewind'],
+      ['R', 'Record selected synth & pads'],
+      ['Drag LFO 1 / 2', 'Assign to a knob'],
+      ['Drag note edge', 'Length · up or down for bend'],
+      ['A W S E D F …', 'Play piano'],
+      ['[  ]', 'Shift keyboard octave'],
+      ['Z X C V B', 'Trigger samples'],
+      ['1 2 3 4', 'Hold a punch effect'],
+      ['Right-click a step', 'Edit notes, repeats & chance'],
+      ['Scroll on a step', 'Pitch or velocity'],
+      ['Shift + drag', 'Fine knob adjustment'],
+      ['Double-click a knob', 'Reset a knob'],
+      ['⌘ Z / ⇧ ⌘ Z', 'Undo / redo'],
+      ['Esc', 'Close or silence notes'],
+    ]
+let midiAccess: MIDIAccess | undefined
+async function midi() {
+  try {
+    if (midiAccess) {
+      panic()
+      midiAccess.inputs.forEach((i) => (i.onmidimessage = null))
+      midiAccess.onstatechange = null
+      midiAccess = undefined
+      s.midi = ''
+      notify()
+      return
+    }
+    midiAccess = await navigator.requestMIDIAccess()
+    const connect = () => {
+      if (!midiAccess) return
+      s.midi = midiAccess.inputs.size + ' MIDI inputs'
+      midiAccess.inputs.forEach(
+        (input) =>
+          (input.onmidimessage = (e) => {
+            if (!e.data) return
+            const [code, n, v] = e.data,
+              kind = code & 240,
+              id = input.id + '-' + (code & 15) + '-' + n
+            if (kind === 144 && v) noteOn(n, id, v / 127)
+            if (kind === 128 || (kind === 144 && !v)) noteOff(id)
+            if (kind === 176 && n === 1) {
+              s.mod = v / 127
+              audio.send('mod', { value: s.mod })
+              notify()
+            }
+            if (kind === 224) {
+              s.bend = ((v << 7) + n - 8192) / 8192
+              audio.send('bend', { value: s.bend })
+              notify()
+            }
+          }),
+      )
+      notify()
+    }
+    midiAccess.onstatechange = connect
+    connect()
+  } catch {
+    toast('MIDI unavailable. Check MIDI permissions.')
+  }
+}
+function Dialog() {
+  const [name, setName] = useState(s.song.name)
+  const [removing, setRemoving] = useState('')
+  const close = () => dialog('')
+  const library = s.dialog === 'library',
+    factory = presets.some((p) => p.name === name.trim())
+  const title = library
+    ? 'Preset library'
+    : s.dialog === 'save'
+      ? 'Save project'
+      : s.dialog === 'help'
+        ? 'Settings & shortcuts'
+        : 'Export loop'
+  const saveName = factory ? name.trim() + ' (edit)' : name.trim()
+  return (
+    <div className="backdrop" onPointerDown={close}>
+      <div
+        role="dialog"
+        aria-label={title}
+        className={library ? 'dialog library-dialog' : 'dialog'}
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        <header>
+          <h2>{title}</h2>
+          <div className="spacer" />
+          <button title="Close" onClick={close}>
+            <X />
+          </button>
+        </header>
+        {library ? (
+          <>
+            <div className="presets">
+              {presets.map((p, i) => (
+                <button key={p.name} onClick={() => load(i)} className={s.song.name === p.name ? 'current' : ''}>
+                  <b>{p.name}</b>
+                  <span>{p.type}</span>
+                  <small>{p.bpm} BPM</small>
+                </button>
+              ))}
+            </div>
+            {s.library.length > 0 && (
+              <>
+                <h3>My projects</h3>
+                {s.library.map((n) => (
+                  <div className="saved" key={n}>
+                    <button onClick={() => load(n)}>
+                      <FolderOpen />
+                      {n}
+                    </button>
+                    <button
+                      title="Delete project"
+                      onClick={() => {
+                        if (removing === n) void remove(n)
+                        else setRemoving(n)
+                      }}
+                    >
+                      {removing === n ? 'Delete?' : <Trash2 />}
+                    </button>
+                  </div>
+                ))}
+              </>
+            )}
+          </>
+        ) : s.dialog === 'save' ? (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (name.trim()) void save(saveName)
+            }}
+          >
+            <p>Keep both synths, sample clips, effects and all four patterns together on this device.</p>
+            <input
+              autoFocus
+              onFocus={(e) => e.target.select()}
+              type="text"
+              aria-label="Project name"
+              maxLength={40}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <button className="primary" disabled={!name.trim()}>
+              {s.library.includes(saveName) ? 'Overwrite' : 'Save'} {saveName}
+            </button>
+          </form>
+        ) : s.dialog === 'help' ? (
+          <>
+            {typeof navigator.requestMIDIAccess === 'function' && (
+              <div className="midi">
+                <KeyboardMusic />
+                {s.midi || 'MIDI input'}{' '}
+                <button className="soft" onClick={midi}>
+                  {s.midi ? 'Disconnect' : 'Connect'}
+                </button>
+              </div>
+            )}
+            {shortcuts.map(([key, hint]) => (
+              <div className="shortcut" key={key}>
+                <span>{hint}</span>
+                <kbd>{key}</kbd>
+              </div>
+            ))}
+          </>
+        ) : (
+          <>
+            <p>
+              {s.song.name} · {s.song.chain ? '4 chained patterns' : 'Pattern ' + 'ABCD'[s.song.pattern]} ·{' '}
+              {s.song.bpm} BPM
+            </p>
+            <p>
+              Stereo WAV · 48 kHz · 16 bit. Includes rack effects and the current track mix. Live playing and punch
+              effects can be captured with Resample.
+            </p>
+            <button
+              className="primary"
+              disabled={s.exporting}
+              onClick={async () => {
+                s.exporting = true
+                notify()
+                try {
+                  await audio.export(s.song)
+                  close()
+                  if (!nativeShare) toast('WAV download started')
+                } catch {
+                  toast('Could not export audio')
+                } finally {
+                  s.exporting = false
+                  notify()
+                }
+              }}
+            >
+              <FileAudio2 />
+              {s.exporting ? 'Rendering…' : 'Export WAV'}
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+const pages = ['Sound', 'Effects', 'Sequencer'] as const
+function TouchNav() {
+  const pattern = activePattern()
+  return (
+    <nav className="touch-nav" aria-label="Instrument views">
+      {pages.map((name, i) => {
+        const Icon = [AudioLines, SlidersHorizontal, Blocks][i]
+        return (
+          <button
+            key={name}
+            aria-pressed={s.page === name}
+            onClick={() => {
+              s.page = name
+              s.focus = false
+              notify()
+            }}
+          >
+            <Icon />
+            {name}
+          </button>
+        )
+      })}
+      <div className="spacer" />
+      <button
+        className="mini-grid"
+        aria-label="Show playing pattern"
+        onClick={() => {
+          s.page = 'Sequencer'
+          notify()
+        }}
+      >
+        <b>{patterns[pattern]}</b>
+        <span>
+          {s.song.patterns[pattern].map((lane, t) =>
+            lane.map((step, i) => (
+              <i key={t * 16 + i} style={{ background: s.step === i ? '#fff' : step ? colors[t] : undefined }} />
+            )),
+          )}
+        </span>
+      </button>
+      <button title="Rewind" aria-label="Rewind" onClick={stop}>
+        <SkipBack />
+      </button>
+    </nav>
+  )
+}
+
+function App() {
+  useInstrument()
+  const grid = touch && s.page === 'Sequencer'
+  return (
+    <main
+      className={touch ? 'touch' : undefined}
+      onContextMenu={(e) => e.preventDefault()}
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault()
+        const file = e.dataTransfer.files[0]
+        if (file) clipDrop(file, s.slot)
+      }}
+    >
+      <Topbar />
+      {touch && <TouchNav />}
+      <div className="workspace">
+        {!grid && (
+          <div className="sound">
+            <Source />
+            {(!touch || s.page === 'Sound') && <Modulators />}
+            {(!touch || s.page === 'Effects') && <Effects />}
+          </div>
+        )}
+        {(!touch || grid) && <Grid />}
+        <Keyboard />
+      </div>
+      {s.cell && (
+        <>
+          <div className="shield" onPointerDown={() => dialog('')} />
+          <StepEditor />
+        </>
+      )}
+      {s.routing && <Routing />}
+      {s.dialog && <Dialog />}
+      {s.message && <div className="toast">{s.message}</div>}
+    </main>
+  )
+}
+window.addEventListener('pointerdown', () => void audio.wake(), { once: true })
+if (touch) {
+  document.documentElement.classList.add('tablet')
+  // WebKit can suspend audio on lock, app switches and route changes.
+  const resume = () => {
+    if (audio.context?.state !== 'running') void audio.wake()
+  }
+  window.addEventListener('touchend', resume, { passive: true })
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      if (s.playing) play()
+      panic()
+    }
+  })
+}
+window.addEventListener('keydown', (e) => {
+  const key = e.key.toLowerCase()
+  if (key === 'escape') {
+    s.focus = false
+    dialog('')
+    panic()
+    return
+  }
+  if (s.dialog || (e.target instanceof HTMLInputElement && e.target.type !== 'range')) return
+  if (e.ctrlKey || e.metaKey) {
+    if (key === 's') {
+      e.preventDefault()
+      dialog('save')
+    }
+    if (key === 'z') {
+      e.preventDefault()
+      s.cell = null
+      undo(e.shiftKey)
+    }
+    return
+  }
+  if (key === ' ') e.preventDefault()
+  if (e.repeat) return
+  if (key === ' ') e.shiftKey ? stop() : play()
+  else if (key === 'r') record()
+  else if (key === '[' || key === ']') changeOctave(key === '[' ? -1 : 1)
+  else if ('zxcvb'.includes(key)) hit('zxcvb'.indexOf(key) + synthCount)
+  else if ('1234'.includes(key)) punch(Number(key) - 1)
+  else if (pianoKeys.includes(key)) noteOn(12 * (s.octave + 1) + pianoKeys.indexOf(key), e.code)
+})
+window.addEventListener('keyup', (e) => {
+  noteOff(e.code)
+  if (s.punch >= 0 && s.punch === Number(e.key) - 1) punch(-1)
+})
+window.addEventListener('blur', panic)
+void init().then(() => createRoot(document.getElementById('root')!).render(<App />))
+
+if (import.meta.env.MODE === 'tablet' && !nativeShare) {
+  if (!window.isSecureContext) {
+    toast('Open Rift over HTTPS to enable audio')
+  } else if ('serviceWorker' in navigator) {
+    const firstVisit = !navigator.serviceWorker.controller
+    navigator.serviceWorker
+      .register('./offline.js', { updateViaCache: 'none' })
+      .then(() => navigator.serviceWorker.ready)
+      .then(() => {
+        if (firstVisit) toast('Ready for offline play')
+      })
+      .catch(() => toast('Offline storage unavailable'))
+  }
+}
