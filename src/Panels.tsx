@@ -26,13 +26,13 @@ import {
 import {
   state as s,
   currentPart,
-  selectPart,
+  selectTrack,
+  selectedTrack,
   notify,
   edit,
   mark,
   changed,
   hit,
-  setSlot,
   setSample,
   importClip,
   toast,
@@ -104,13 +104,19 @@ function Synth() {
 function SampleGraph() {
   const t = s.song.tracks[s.slot],
     ref = useRef<HTMLCanvasElement>(null)
-  const head = useRef<HTMLElement>(null)
+  const heads = useRef<(HTMLElement | null)[]>([])
   useEffect(() => {
-    let frame = 0
+    let frame = 0,
+      previous: typeof audio.visual | undefined
     const tick = () => {
-      const x = audio.visual.heads[s.slot]
-      if (head.current) head.current.style.left = x === undefined ? '-4px' : pctExact(x)
       frame = requestAnimationFrame(tick)
+      if (previous === audio.visual) return
+      previous = audio.visual
+      const playing = audio.visual.heads.filter((h) => h.track === s.slot)
+      heads.current.forEach((el, i) => {
+        const hit = playing.at(-1 - i)
+        if (el) el.style.left = hit ? pctExact(hit.position) : '-4px'
+      })
     }
     tick()
     return () => cancelAnimationFrame(frame)
@@ -160,10 +166,18 @@ function SampleGraph() {
       }
     >
       <canvas ref={ref} />
-      <i ref={head} className="sample-head" />
+      {Array.from({ length: 8 }, (_, i) => (
+        <i
+          key={i}
+          ref={(el) => {
+            heads.current[i] = el
+          }}
+          className="sample-head"
+        />
+      ))}
       <i style={{ left: pctExact(t.trim) }} />
       <i style={{ right: pctExact(1 - t.end) }} />
-      <small>{seconds(((t.end - t.trim) * data.length) / rate)}</small>
+      <small>C4 · {seconds(((t.end - t.trim) * data.length) / rate)}</small>
     </div>
   )
 }
@@ -271,6 +285,43 @@ function Sampler() {
           </>
         )}
       </div>
+      <SampleControls />
+      <div className="sample-pads">
+        {s.song.tracks.slice(synthCount).map((track, i) => {
+          const slot = i + synthCount
+          return (
+            <button
+              key={i}
+              style={tint(colors[slot])}
+              onDrop={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                const f = e.dataTransfer.files[0]
+                if (f) clipDrop(f, slot)
+              }}
+              className={
+                (slot === s.slot ? 'chosen ' : '') + (s.hit === slot || s.mask & (1 << slot) ? 'lit' : '')
+              }
+              aria-pressed={slot === s.slot}
+              title={track.name + ' · Drop audio here'}
+              onPointerDown={() => {
+                selectTrack(slot)
+                hit(slot)
+              }}
+            >
+              <kbd>{'ZXCVB'[i]}</kbd>
+              <span>{track.name}</span>
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+function SampleControls() {
+  const t = s.song.tracks[s.slot]
+  return (
+    <>
       <SampleGraph />
       <div className="sample-params">
         <label>
@@ -291,35 +342,22 @@ function Sampler() {
           Reverse
         </button>
       </div>
-      <div className="sample-pads">
-        {s.song.tracks.slice(synthCount).map((track, i) => {
-          const slot = i + synthCount
-          return (
-            <button
-              key={i}
-              style={tint(colors[slot])}
-              onDrop={(e) => {
-                e.preventDefault()
-                e.stopPropagation()
-                const f = e.dataTransfer.files[0]
-                if (f) clipDrop(f, slot)
-              }}
-              className={
-                (slot === s.slot ? 'chosen ' : '') + (s.hit === slot || s.mask & (1 << slot) ? 'lit' : '')
-              }
-              title={track.name + ' · Drop audio here'}
-              onPointerDown={() => {
-                setSlot(slot)
-                hit(slot)
-              }}
-            >
-              <kbd>{'ZXCVB'[i]}</kbd>
-              <span>{track.name}</span>
-            </button>
-          )
-        })}
+    </>
+  )
+}
+
+export function SampleTrim() {
+  return (
+    <section className="panel" style={tint(colors[s.slot])}>
+      <header>
+        <h2>{s.song.tracks[s.slot].name}</h2>
+        <span className="spacer" />
+        Drag edges to trim
+      </header>
+      <div className="sampler section-body">
+        <SampleControls />
       </div>
-    </div>
+    </section>
   )
 }
 export function Source({ phone = false }: { phone?: boolean }) {
@@ -336,32 +374,31 @@ export function Source({ phone = false }: { phone?: boolean }) {
       }),
     )
   return (
-    <section className="panel source" style={tint(colors[s.part])}>
+    <section className="panel source" style={tint(colors[selectedTrack()])}>
       <header>
         {['Lead', 'Bass'].map((name, i) => (
           <button
             key={name}
             style={tint(colors[i])}
-            className={'tab ' + (!s.tab && s.part === i ? 'active' : '')}
+            className={'tab ' + (selectedTrack() === i ? 'active' : '')}
+            aria-pressed={selectedTrack() === i}
             title={'Edit and play ' + name}
-            onClick={() => selectPart(i)}
+            onClick={() => selectTrack(i)}
           >
             {i ? <Activity /> : <AudioLines />}
             {name}
           </button>
         ))}
         <button
-          className={'tab ' + (s.tab ? 'active' : '')}
-          onClick={() => {
-            s.tab = 1
-            notify()
-          }}
+          className={'tab ' + (s.sampleSelected ? 'active' : '')}
+          aria-pressed={s.sampleSelected}
+          onClick={() => selectTrack(s.slot)}
         >
           <Grid2X2 />
           Sampler{recordingSource && <i className="rec-dot" />}
         </button>
         <div className="spacer" />
-        {!s.tab ? (
+        {!s.sampleSelected ? (
           <>
             <button title="Randomize oscillator" className="muted icon" onClick={randomize}>
               <Dice5 />
@@ -385,10 +422,10 @@ export function Source({ phone = false }: { phone?: boolean }) {
             <Toggle label={'Oscillator ' + (s.osc ? 'B' : 'A')} on={o.on} flip={() => (o.on = !o.on)} />
           </>
         ) : (
-          <span className="hint">Drop audio onto a pad</span>
+          <span className="hint">Play this sample on the keys · C4 matches the pad</span>
         )}
       </header>
-      {s.tab ? <Sampler /> : <Synth />}
+      {s.sampleSelected ? <Sampler /> : <Synth />}
     </section>
   )
 }

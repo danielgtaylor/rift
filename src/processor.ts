@@ -83,8 +83,11 @@ class Instrument extends AudioWorkletProcessor {
     this.frames += outputs[0][0].length
     if (this.frames >= sampleRate / 30) {
       this.frames = 0
-      const heads: number[] = []
-      for (const h of e.hits) heads[h.track] = h.position / h.data.length
+      const heads = e.hits.map((h) => ({
+        track: h.track,
+        position: h.position / h.data.length,
+        note: h.key?.note,
+      }))
       this.port.postMessage({
         display: true,
         heads,

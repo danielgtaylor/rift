@@ -1,9 +1,20 @@
 import { useRef, useEffect, type ReactNode } from 'react'
-import { Minus, Plus, Zap } from 'lucide-react'
+import { Minus, Plus, Zap, ChevronDown, AudioLines, Activity, Grid2X2 } from 'lucide-react'
 import { audio } from './audio.ts'
 import { touch } from './layout.ts'
-import { state as s, changeOctave, noteOn, noteOff, punch, notify } from './store.ts'
-import { noteName, pianoKeys, punchNames, clamp } from './model.ts'
+import {
+  state as s,
+  changeOctave,
+  noteOn,
+  noteOff,
+  punch,
+  notify,
+  selectedTrack,
+  selectTrack,
+  firstKey,
+  keyOctave,
+} from './store.ts'
+import { noteName, pianoKeys, punchNames, clamp, colors, sampleRoot, synthCount } from './model.ts'
 import { tint, drag } from './controls.tsx'
 
 const icons = [
@@ -44,9 +55,36 @@ function Wheel({ bend = false }: { bend?: boolean }) {
   )
 }
 
+export function InstrumentPicker() {
+  const track = selectedTrack()
+  const Icon = s.sampleSelected ? Grid2X2 : s.part ? Activity : AudioLines
+  const name = s.song.tracks[track].name
+  return (
+    <div className="select part-picker" style={tint(colors[track])} title={name + ' · Switch instrument'}>
+      <Icon />
+      <span>{name}</span>
+      <ChevronDown />
+      <select aria-label="Keyboard instrument" value={track} onChange={(e) => selectTrack(+e.target.value)}>
+        <optgroup label="Synths">
+          <option value={0}>Lead</option>
+          <option value={1}>Bass</option>
+        </optgroup>
+        <optgroup label="Samples">
+          {s.song.tracks.slice(synthCount).map((t, i) => (
+            <option key={i} value={i + synthCount}>
+              {i + 1} · {t.name}
+            </option>
+          ))}
+        </optgroup>
+      </select>
+    </div>
+  )
+}
+
 export function Keyboard({ octaves = touch ? 2 : 3, controls }: { octaves?: number; controls?: ReactNode }) {
-  const offset = (s.octave + 1) * 12,
-    active = Array.from(s.keys.values(), (key) => key.note)
+  const offset = firstKey(octaves),
+    track = selectedTrack(),
+    active = [...s.keys.values()].filter((key) => key.track === track)
   const piano = useRef<HTMLDivElement>(null)
   useEffect(() => {
     let frame = 0,
@@ -55,20 +93,24 @@ export function Keyboard({ octaves = touch ? 2 : 3, controls }: { octaves?: numb
       frame = requestAnimationFrame(tick)
       if (!piano.current || previous === audio.visual) return
       previous = audio.visual
-      const voices = audio.visual.parts[s.part]?.voices
+      const voices = audio.visual.parts[track]?.voices
       const keys = piano.current.children
       for (let i = 0; i < keys.length; i++) {
-        keys[i].classList.toggle('sounding', !!voices?.some((v) => v.stage < 3 && v.note === i + offset))
+        const sounding = voices
+          ? voices.some((v) => v.stage < 3 && v.note === i + offset)
+          : audio.visual.heads.some((h) => h.track === track && h.note === i + offset)
+        keys[i].classList.toggle('sounding', sounding)
       }
     }
     tick()
     return () => cancelAnimationFrame(frame)
-  }, [offset, s.part, octaves])
+  }, [offset, track, octaves])
   let white = 0
   const whiteCount = octaves * 7 + 1
   const keys = Array.from({ length: octaves * 12 + 1 }, (_, i) => {
     const n = i + offset,
-      black = [1, 3, 6, 8, 10].includes(n % 12)
+      black = [1, 3, 6, 8, 10].includes(n % 12),
+      root = s.sampleSelected && n === sampleRoot
     const pos = white - (black ? 0.305 : 0)
     if (!black) white++
     const play = (id: number, y: number, height: number) =>
@@ -76,10 +118,15 @@ export function Keyboard({ octaves = touch ? 2 : 3, controls }: { octaves?: numb
     return (
       <button
         key={n}
-        title={noteName(n)}
+        title={noteName(n) + (root ? ' · Matches the pad' : '')}
         data-note={n}
         aria-label={noteName(n)}
-        className={'key ' + (black ? 'black ' : 'white ') + (active.includes(n) ? 'down' : '')}
+        className={
+          'key ' +
+          (black ? 'black ' : 'white ') +
+          (root ? 'root-key ' : '') +
+          (active.some((k) => k.note === n) ? 'down' : '')
+        }
         style={{ left: (pos / whiteCount) * 100 + '%', width: ((black ? 0.61 : 1) / whiteCount) * 100 + '%' }}
         onPointerDown={(e) => {
           if (e.button !== 0) return
@@ -115,7 +162,7 @@ export function Keyboard({ octaves = touch ? 2 : 3, controls }: { octaves?: numb
         onPointerUp={(e) => noteOff('pointer' + e.pointerId)}
         onPointerCancel={(e) => noteOff('pointer' + e.pointerId)}
       >
-        {i % 12 === 0 && <small>{noteName(n)}</small>}
+        {n % 12 === 0 && <small>{noteName(n)}</small>}
         <span>{pianoKeys[i]?.toUpperCase()}</span>
       </button>
     )
@@ -123,21 +170,23 @@ export function Keyboard({ octaves = touch ? 2 : 3, controls }: { octaves?: numb
   return (
     <div className="performance">
       {controls}
-      <section className="panel keyboard">
-        <div className="octave">
-          <span>Octave</span>
-          <b>{s.octave}</b>
-          <div>
-            <button onClick={() => changeOctave(-1)} title="Octave down [">
-              <Minus />
-            </button>
-            <button onClick={() => changeOctave(1)} title="Octave up ]">
-              <Plus />
-            </button>
+      <section className="panel keyboard" style={tint(colors[track])}>
+        {!controls && (
+          <div className="octave">
+            <InstrumentPicker />
+            <div>
+              <button onClick={() => changeOctave(-1)} title="Octave down [">
+                <Minus />
+              </button>
+              <b>Oct {keyOctave()}</b>
+              <button onClick={() => changeOctave(1)} title="Octave up ]">
+                <Plus />
+              </button>
+            </div>
           </div>
-        </div>
+        )}
         <Wheel bend />
-        <Wheel />
+        {!s.sampleSelected && <Wheel />}
         <div className="keys" ref={piano}>
           {keys}
         </div>

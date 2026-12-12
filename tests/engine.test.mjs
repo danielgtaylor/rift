@@ -56,11 +56,65 @@ test('instant taps survive pointer reuse, but panic still cancels them before pl
     engine.note(note, 0.8, 'pointer')
     engine.off('pointer')
   }
-  assert.deepEqual(engine.synths[0].voices.map((v) => v.gate), [1200, 1200])
+  assert.deepEqual(
+    engine.synths[0].voices.map((v) => v.gate),
+    [1200, 1200],
+  )
   engine.silence()
   const left = new Float32Array(512)
   engine.render(left, new Float32Array(left.length))
   assert.ok(left.every((v) => v === 0))
+})
+
+test('sample keys transpose each voice independently and leave one-shot pads alone', () => {
+  const song = preset()
+  const engine = new Engine(song, 24000)
+  const render = (n) => engine.render(new Float32Array(n), new Float32Array(n))
+  engine.hit(2, 1)
+  for (const note of [48, 60, 72]) engine.note(note, 1, String(note), Infinity, 2)
+  render(240)
+  assert.deepEqual(
+    engine.hits.map((h) => h.position),
+    [240, 120, 240, 480],
+  )
+  assert.ok(engine.synths.every((s) => s.voices.length === 0))
+  engine.off('60')
+  render(240)
+  assert.deepEqual(
+    engine.hits.map((h) => h.key?.note),
+    [undefined, 48, 72],
+  )
+  engine.silence()
+  Object.assign(song.tracks[2], { tune: 12, reverse: true, trim: 0.25, end: 0.75 })
+  engine.note(48, 1, 'tap', Infinity, 2)
+  engine.off('tap')
+  render(240)
+  const [hit] = engine.hits
+  assert.equal(hit.position, hit.data.length * 0.75 - 1 - 240)
+  render(1300)
+  assert.equal(engine.hits.length, 0)
+})
+
+test('sample tracks sequence pitched chords alongside existing one-shot steps', () => {
+  const song = preset()
+  song.bpm = 120
+  song.swing = 0
+  const rows = song.patterns[0]
+  for (const row of rows) row.fill(null)
+  rows[2][0] = { ...makeStep(60), sampleKeys: true, notes: [60, 67], gate: 0.5 }
+  rows[3][0] = makeStep(48)
+  const engine = new Engine(song, 24000)
+  engine.start()
+  engine.render(new Float32Array(120), new Float32Array(120))
+  const [root, fifth, pad] = engine.hits
+  assert.equal(root.key.gate, 1500)
+  assert.ok(Math.abs(fifth.position / root.position - 2 ** (7 / 12)) < 1e-6)
+  assert.equal(pad.position, 120)
+  engine.render(new Float32Array(1700), new Float32Array(1700))
+  assert.deepEqual(
+    engine.hits.map((h) => h.track),
+    [3],
+  )
 })
 
 test('a released voice ends and slow one-bar delay stays in bounds', () => {

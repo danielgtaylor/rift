@@ -47,6 +47,7 @@ import {
   useInstrument,
   noteOn,
   noteOff,
+  firstKey,
   changeOctave,
   punch,
   hit,
@@ -493,6 +494,7 @@ function App() {
   useInstrument()
   const layout = usePhoneLayout()
   const grid = touch && s.page === 'Sequencer'
+  const showShape = !touch || s.page === 'Sound' || s.page === 'Shape'
   return (
     <main
       className={layout ? 'touch phone ' + layout : touch ? 'touch' : undefined}
@@ -512,9 +514,9 @@ function App() {
           {touch && <TouchNav />}
           <div className="workspace">
             {!grid && (
-              <div className="sound">
+              <div className={'sound' + (s.sampleSelected && showShape ? ' sample-editor' : '')}>
                 <Source />
-                {(!touch || s.page === 'Sound' || s.page === 'Shape') && <Modulators />}
+                {showShape && !s.sampleSelected && <Modulators />}
                 {(!touch || s.page === 'Effects') && <Effects />}
               </div>
             )}
@@ -580,7 +582,7 @@ window.addEventListener('keydown', (e) => {
   else if (key === '[' || key === ']') changeOctave(key === '[' ? -1 : 1)
   else if ('zxcvb'.includes(key)) hit('zxcvb'.indexOf(key) + synthCount)
   else if ('1234'.includes(key)) punch(Number(key) - 1)
-  else if (pianoKeys.includes(key)) noteOn(12 * (s.octave + 1) + pianoKeys.indexOf(key), e.code)
+  else if (pianoKeys.includes(key)) noteOn(firstKey() + pianoKeys.indexOf(key), e.code)
 })
 window.addEventListener('keyup', (e) => {
   noteOff(e.code)

@@ -29,7 +29,10 @@ export function sampleData(id: number) {
   return (samples[id] ??= makeSample(id, rate))
 }
 class Audio {
-  visual = { heads: [] as number[], parts: [] as ReturnType<Synth['visual']>[] }
+  visual = {
+    heads: [] as { track: number; position: number; note?: number }[],
+    parts: [] as ReturnType<Synth['visual']>[],
+  }
   context?: AudioContext
   analyser?: AnalyserNode
   node?: AudioWorkletNode

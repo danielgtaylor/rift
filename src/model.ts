@@ -59,6 +59,7 @@ export const sampleNames: Record<number, string> = {
 export const sampleIds = Object.keys(sampleNames).map(Number)
 export const sampleLabels = sampleIds.map((id) => sampleNames[id])
 export const synthCount = 2
+export const sampleRoot = 60 // C4 plays the pad at its current tuning.
 export const trackCount = synthCount + 5
 export const patterns = ['A', 'B', 'C', 'D']
 export const pianoKeys = 'awsedftgyhujkolp;'
@@ -84,6 +85,8 @@ export interface Osc {
 }
 export interface Step {
   notes: number[]
+  // Existing pad steps are one-shots, even when they contain placeholder notes.
+  sampleKeys?: boolean
   velocity: number
   bend: number
   bendStart: number
@@ -91,6 +94,7 @@ export interface Step {
   chance: number
   repeats: number
 }
+export const playsNotes = (track: number, step: Step) => track < synthCount || !!step.sampleKeys
 export type Pattern = (Step | null)[][]
 export interface Track {
   name: string

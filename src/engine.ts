@@ -2,6 +2,8 @@ import {
   type Song,
   clamp,
   synthCount,
+  sampleRoot,
+  playsNotes,
   gateSeconds,
   stepDuration,
   audible,
@@ -19,6 +21,7 @@ interface Hit {
   position: number
   velocity: number
   age: number
+  key?: { note: number; id: string; gate: number; bend: number; bendStart: number }
 }
 export class Engine {
   rate: number
@@ -60,6 +63,9 @@ export class Engine {
     for (let t = 0; t < song.tracks.length; t++) {
       if (!audible(song, t)) this.mask &= ~(1 << t)
     }
+    for (const h of this.hits) {
+      if (h.key?.id === 'seq' && !audible(song, h.track)) h.key.gate = Math.min(h.age, h.key.gate)
+    }
   }
   start() {
     this.silence()
@@ -94,14 +100,18 @@ export class Engine {
     for (const synth of this.synths) synth.off()
   }
   note(note: number, velocity: number, id: string, gate = Infinity, part = 0, bend = 0, bendStart = 0.5) {
-    this.synths[part].note(note, velocity, id, gate, bend, bendStart, this.rate)
+    if (part < synthCount) this.synths[part].note(note, velocity, id, gate, bend, bendStart, this.rate)
+    else this.hit(part, velocity, { note, id, gate, bend, bendStart })
   }
   off(id: string, heldSeconds = 0) {
     // Bound the replay of a queued tap, even if the audio context was suspended for a long time.
     const tapFrames = Math.round(this.rate * clamp(heldSeconds, 0.05, 0.25))
     for (const synth of this.synths) synth.off(id, tapFrames)
+    for (const h of this.hits) {
+      if (h.key?.id === id && h.key.gate === Infinity) h.key.gate = h.age || tapFrames
+    }
   }
-  hit(track: number, velocity: number) {
+  hit(track: number, velocity: number, key?: Hit['key']) {
     const t = this.song.tracks[track],
       data = this.samples[t.sample]
     if (!data) return
@@ -110,6 +120,7 @@ export class Engine {
       track,
       data,
       velocity,
+      key,
       position: t.reverse ? t.end * data.length - 1 : t.trim * data.length,
       age: 0,
     })
@@ -142,7 +153,7 @@ export class Engine {
       if (!(this.mask & (1 << t))) continue
       const cell = rows[t][this.step]
       if (!cell || this.tick % (12 / cell.repeats) !== 0) continue
-      if (t < synthCount)
+      if (playsNotes(t, cell))
         for (const pitch of cell.notes)
           this.note(
             pitch,
@@ -201,18 +212,29 @@ export class Engine {
           data = h.data,
           at = h.position
         const start = t.trim * data.length,
-          end = t.end * data.length
-        if (at < start || at >= end) {
+          end = t.end * data.length,
+          key = h.key
+        // A short fade on key-up avoids cutting the waveform at a nonzero sample.
+        const release = key ? Math.min(1, 1 + (key.gate - h.age) / (rate * 0.008)) : 1
+        if (at < start || at >= end || release <= 0) {
           this.hits.splice(j, 1)
           continue
         }
         const a = Math.floor(at),
           raw = data[a] + ((data[a + 1] ?? 0) - data[a]) * (at - a)
-        const y = raw * t.volume * h.velocity * Math.min(1, h.age / 18, (end - at) / 75, (at - start) / 75)
+        const y = raw * t.volume * h.velocity * Math.min(release, h.age / 18, (end - at) / 75, (at - start) / 75)
         l += y * (1 - Math.max(0, t.pan))
         r += y * (1 + Math.min(0, t.pan))
+        let pitch = t.tune
+        if (key) {
+          pitch += key.note - sampleRoot + this.bend * 2
+          if (key.bend) {
+            const x = clamp((h.age / Math.max(1, key.gate) - key.bendStart) / (1 - key.bendStart))
+            pitch += key.bend * x * x * (3 - 2 * x)
+          }
+        }
         h.age++
-        h.position += (t.reverse ? -1 : 1) * 2 ** (t.tune / 12)
+        h.position += (t.reverse ? -1 : 1) * 2 ** (pitch / 12)
       }
       this.rack.process(l, r, s, this.beat, this.fx)
       let click = 0

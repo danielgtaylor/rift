@@ -42,10 +42,11 @@ export const state = {
   recording: false,
   metro: false,
   octave: 3,
-  keys: new Map<string, { note: number; down: number }>(),
+  keys: new Map<string, { note: number; down: number; track: number }>(),
+  sampleOctave: 4,
   punch: -1,
   hit: 0,
-  tab: 0,
+  sampleSelected: false,
   slot: synthCount,
   part: 0,
   octaves: [3, 2],
@@ -160,7 +161,7 @@ export async function load(name: string | number) {
   if (s.playing) audio.send('start')
   s.dialog = ''
   s.osc = 0
-  s.tab = 0
+  s.sampleSelected = false
   s.modTab = 0
   changed()
 }
@@ -245,17 +246,23 @@ function capture(row: number, note: number, velocity: number, id?: string) {
     i = Math.max(0, s.step)
   edit(() => {
     const chord = steps[i]
-    if (row < synthCount && chord && s.keys.size > 1) {
+    // Only combine keys recorded into this same cell, never an existing drum hit.
+    if (id && chord && [...recordingNotes.values()].includes(chord)) {
       if (!chord.notes.includes(note) && chord.notes.length < 6) chord.notes.push(note)
-    } else steps[i] = makeStep(note, velocity)
+    } else {
+      const step = makeStep(note, velocity)
+      if (id && row >= synthCount) step.sampleKeys = true
+      steps[i] = step
+    }
     if (id) recordingNotes.set(id, steps[i]!)
   })
 }
 export function noteOn(note: number, id: string, velocity = 0.84) {
   if (s.keys.has(id)) noteOff(id)
-  s.keys.set(id, { note, down: performance.now() })
-  audio.send('note', { note, id, velocity, part: s.part })
-  capture(s.part, note, velocity, id)
+  const track = selectedTrack()
+  s.keys.set(id, { note, down: performance.now(), track })
+  audio.send('note', { note, id, velocity, part: track })
+  capture(track, note, velocity, id)
   notify()
 }
 export function noteOff(id: string) {
@@ -289,11 +296,6 @@ export function punch(index: number) {
   audio.send('punch', { index })
   notify()
 }
-export function setSlot(slot: number) {
-  s.slot = slot
-  s.tab = 1
-  notify()
-}
 export function setSample(slot: number, sample: number, name?: string) {
   edit(() => {
     const t = s.song.tracks[slot]
@@ -306,7 +308,7 @@ export function setSample(slot: number, sample: number, name?: string) {
       name: name || sampleNames[sample],
     }
   })
-  setSlot(slot)
+  selectTrack(slot)
   hit(slot)
 }
 export async function importClip(slot: number, file: Blob, name: string) {
@@ -320,7 +322,7 @@ export async function importClip(slot: number, file: Blob, name: string) {
     const t = s.song.tracks[slot]
     Object.assign(t, { name: name.slice(0, 20), sample: id, trim: 0, end: 1, tune: 0, reverse: false })
     changed()
-    setSlot(slot)
+    selectTrack(slot)
     hit(slot)
   } catch (e) {
     toast(e instanceof Error ? e.message : 'Could not load sample')
@@ -332,19 +334,32 @@ function fitPhoneKeys() {
   s.octave = s.octaves[s.part]
 }
 export function changeOctave(delta: number) {
-  s.octave = clamp(s.octave + delta, 0, 6)
+  if (s.sampleSelected) s.sampleOctave = clamp(s.sampleOctave + delta, 1, 6)
+  else s.octave = clamp(s.octave + delta, 0, 6)
   notify()
 }
+// The editor, keyboard, MIDI input and recorder share this selection.
+export const selectedTrack = () => (s.sampleSelected ? s.slot : s.part)
+export function selectTrack(track: number) {
+  // Switching keyboards can remove the touched keys before they receive a pointer-up.
+  if (track !== selectedTrack()) {
+    for (const id of s.keys.keys()) noteOff(id)
+  }
+  s.sampleSelected = track >= synthCount
+  if (s.sampleSelected) s.slot = track
+  else {
+    s.octaves[s.part] = s.octave
+    s.part = track
+    s.octave = s.octaves[track]
+  }
+  s.routing = null
+  notify()
+}
+export const keyOctave = () => (s.sampleSelected ? s.sampleOctave : s.octave)
+// Center C4 on touch keyboards so a sample can go both lower and higher right away.
+export const firstKey = (octaves = 2) => (keyOctave() + 1) * 12 - (s.sampleSelected ? (octaves === 1 ? 5 : 12) : 0)
 export const activePattern = () => (s.step >= 0 && s.song.chain ? s.pattern : s.song.pattern)
 
 export function currentPart() {
   return s.song.parts[s.part]
-}
-export function selectPart(index: number) {
-  s.octaves[s.part] = s.octave
-  s.part = index
-  s.octave = s.octaves[index]
-  s.tab = 0
-  s.routing = null
-  notify()
 }

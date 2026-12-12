@@ -18,8 +18,8 @@ Open [Rift](https://danielgtaylor.github.io/rift/) on your phone. Tap the preset
 
 <img src="docs/phone.png" alt="Phone synth with live output, punch effects and a one-octave piano" width="320"> <img src="docs/steps.png" alt="One track of the phone sequencer with all 16 steps visible" width="320">
 
-- **Sound** selects Lead, Bass or Sampler. Drag the waveform to change its sound.
-- **Shape** opens the filter, envelope and two LFOs. Tap an LFO’s target menu to assign a knob.
+- **Sound** selects Lead, Bass or Sampler. The colored menu above the keys shows the current instrument. Pick another sound there to switch the keyboard and editor together.
+- **Shape** opens the filter, envelope and two LFOs. Tap an LFO’s target menu to assign a knob. For samples this tab becomes **Trim**, with a larger waveform.
 - **Steps** shows one track at a time. Pick a colored track, tap or drag across its 16 steps, or turn on **Edit steps** and tap a note for pitch, length, bends and chords. The small moving grid shows all seven tracks. Tap the sliders icon for swing, undo, redo and pattern tools.
 - **Effects** opens the rack. Tap the effect icon to switch it on or off, or its name for more controls.
 - **•••** opens project saving, WAV export, master volume, rewind and the metronome.
@@ -70,14 +70,17 @@ The keyboard icon in the waveform display opens the instrument list. Pick any of
 
 ## Samples and recording
 
+- Select **Sampler** and tap a pad. Play its sound on the piano, computer keyboard or MIDI controller. The highlighted **C4** plays the pad at its current tuning. Lower keys play it slower and higher keys play it faster. Try recording a single sung word and playing a chord.
+- Release a key to fade out that note. Pads and **Z X C V B** trigger the whole clip. Choose **Lead** or **Bass** to return to a synth.
 - Click a sample track name or **Sampler**. Tap a pad or press **Z X C V B**. Pick one of 32 sounds, drop audio on a pad, or use **Import**. Clips are downmixed to mono at 48 kHz and limited to 60 seconds.
 - **Mic** asks for microphone access. **Resample** records the output including punch effects. Press the same button to stop and load the recording onto the selected pad. Recording stops automatically after 59 seconds.
 - Drag the ends of a waveform to trim. Double-click to restore the full sample. Tune or reverse it, and use the track's three-dot menu for volume and pan.
 
 ## Sequencing and export
 
-- Click or drag across steps to paint or erase. Scroll a synth step to change pitch. Scroll a pad step or Shift-scroll a synth step for velocity. Right-click or Shift-click to edit a step, add chord tones, or change probability and repeats.
-- Drag the right edge of a Lead or Bass note horizontally to shorten or extend it. The line under the pitch shows short lengths and shaded cells show held notes. Drag vertically from the same edge to bend up or down. Double-click the edge to reset.
+- Click or drag across steps to paint or erase. Scroll a note to change pitch. Scroll a one-shot step or Shift-scroll a note for velocity. Right-click or Shift-click to edit a step, add chord tones, or change probability and repeats.
+- Recording the sample keyboard puts pitches and chords on that pad’s track. You can also open a pad step and choose **Notes** to give it a pitch, length or bend. Choose **One shot** to play the full sample.
+- Drag the right edge of a note horizontally to shorten or extend it. The line under the pitch shows short lengths and shaded cells show held notes. Drag vertically from the same edge to bend up or down. Double-click the edge to reset.
 - Right-click for finer control. Length ranges from 1/16 of a step to 16 steps. Bend moves up or down by up to 24 semitones. **Start bend** sets where the slide begins as a percentage of the note length. The starting pitch, duration and bend apply to the step, including its chord tones.
 - Press **R** to record keys and pads into the current sixteenth-note steps. Press **R** again to disarm. **Space** pauses or resumes. **Shift + Space** rewinds.
 - Select patterns A through D, click the copy icon then a destination, or turn on the chain icon to cycle all four. M and S mute or solo tracks in the sequence. Click a track icon to audition it.

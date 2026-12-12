@@ -102,6 +102,12 @@
 .touch .sound {
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
 }
+.touch .sound.sample-editor {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.touch .sample-editor .source {
+  grid-column: auto;
+}
 .touch :is(.source, .mods) header {
   gap: 10px;
 }
@@ -233,8 +239,7 @@
   .touch .workspace {
     grid-template-rows: minmax(0, 1fr) 132px;
   }
-  .touch .punches h2,
-  .touch .octave > span {
+  .touch .punches h2 {
     display: none;
   }
   .touch .knob {

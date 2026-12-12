@@ -899,6 +899,30 @@ header {
   gap: clamp(9px, 0.9vw, 21px);
   padding: calc(var(--gap) * 0.95) calc(var(--pad) * 0.86);
 }
+.select.part-picker {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, #161921);
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, #161921);
+  border-radius: 7px;
+  gap: 5px;
+  font-weight: 650;
+}
+.part-picker svg {
+  color: inherit;
+  flex-shrink: 0;
+}
+.part-picker span {
+  flex: 1;
+}
+.part-picker:hover,
+.part-picker:focus-within {
+  border-color: var(--accent);
+}
+.octave .part-picker {
+  width: clamp(106px, 9vw, 164px);
+  height: clamp(27px, 3.6vh, 40px);
+  font-size: 1.1em;
+}
 .octave,
 .wheel-wrap {
   display: flex;
@@ -911,12 +935,14 @@ header {
   color: #a2acbd;
 }
 .octave b {
-  font: 600 1.54em Space;
+  font: 600 1.12em Space;
+  white-space: nowrap;
   line-height: 1;
   color: var(--ink);
 }
 .octave > div {
-  gap: 4px;
+  width: 100%;
+  justify-content: space-between;
 }
 .octave button {
   border-radius: 5px;
@@ -992,6 +1018,12 @@ header {
   font-size: 0.92em;
   color: #373c47;
 }
+.key.root-key small {
+  color: #111520;
+  background: var(--accent);
+  border-radius: 4px;
+  padding: 1px 2px;
+}
 .black {
   height: 61%;
   background: linear-gradient(90deg, #11131a, #252730 16%, #181a21 82%, #08090e);
@@ -1009,11 +1041,11 @@ header {
 }
 .key.sounding,
 .key.down {
-  background: linear-gradient(#32b9ad, #66ffe1);
-  color: #134839;
+  background: linear-gradient(color-mix(in srgb, var(--accent) 74%, #14233c), var(--accent));
+  color: #111520;
   box-shadow:
-    inset 0 -4px #208f83,
-    0 0 12px #58edc74a;
+    inset 0 -4px #11152055,
+    0 0 12px color-mix(in srgb, var(--accent) 30%, transparent);
 }
 .punches {
   padding: calc(var(--gap) * 0.9) calc(var(--pad) * 0.76);
@@ -1072,6 +1104,12 @@ header {
   font: 550 0.85em Inter;
 }
 /* Sample pads */
+.sample-editor .source {
+  grid-column: span 2;
+}
+.sample-pads button.chosen {
+  box-shadow: inset 0 -4px var(--accent);
+}
 .sampler {
   gap: 0.9vh;
 }
@@ -1650,6 +1688,11 @@ body.mapping .knob > * {
 .step-edit {
   width: 276px;
   padding: 13px 15px;
+  max-height: calc(100dvh - 28px);
+  overflow-y: auto;
+}
+.sample-step button {
+  flex: 1;
 }
 .step-edit .durations {
   gap: 3px;

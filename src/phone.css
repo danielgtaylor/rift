@@ -172,15 +172,10 @@ main.phone {
   height: 100%;
 }
 .phone .part-picker {
-  padding-inline: 10px 6px;
-  gap: 5px;
-  color: var(--accent);
-  min-width: 64px;
-  font-weight: 650;
+  padding-inline: 7px 5px;
+  min-width: 80px;
+  max-width: 36%;
   font-size: 13px;
-}
-.phone .part-picker svg {
-  color: inherit;
 }
 .phone-strip button {
   min-width: 36px;

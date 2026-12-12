@@ -1,21 +1,10 @@
 import { useState } from 'react'
-import {
-  AudioLines,
-  Grid2X2,
-  SlidersHorizontal,
-  Spline,
-  Maximize2,
-  Minimize2,
-  Minus,
-  Plus,
-  ChevronDown,
-} from 'lucide-react'
-import { state as s, activePattern, notify, changeOctave, selectPart } from './store.ts'
+import { AudioLines, Grid2X2, SlidersHorizontal, Spline, Maximize2, Minimize2, Minus, Plus } from 'lucide-react'
+import { state as s, activePattern, notify, changeOctave, keyOctave } from './store.ts'
 import { colors, patterns } from './model.ts'
-import { tint } from './controls.tsx'
 import { Grid } from './Grid.tsx'
-import { Source, Modulators, Effects } from './Panels.tsx'
-import { Keyboard } from './Keyboard.tsx'
+import { Source, Modulators, Effects, SampleTrim } from './Panels.tsx'
+import { Keyboard, InstrumentPicker } from './Keyboard.tsx'
 
 function switchPage(page: typeof s.page) {
   s.focus = false
@@ -69,7 +58,7 @@ export function PhoneStudio({ wide }: { wide: boolean }) {
             }}
           >
             <Icon />
-            {name}
+            {page === 'Shape' && s.sampleSelected ? 'Trim' : name}
           </button>
         ))}
       </nav>
@@ -77,7 +66,7 @@ export function PhoneStudio({ wide }: { wide: boolean }) {
         {!full && (
           <div className="phone-module">
             {s.page === 'Sound' && <Source phone />}
-            {s.page === 'Shape' && <Modulators />}
+            {s.page === 'Shape' && (s.sampleSelected ? <SampleTrim /> : <Modulators />)}
             {s.page === 'Effects' && <Effects />}
             {s.page === 'Sequencer' && <Grid phone />}
           </div>
@@ -86,20 +75,13 @@ export function PhoneStudio({ wide }: { wide: boolean }) {
           octaves={full ? 2 : 1}
           controls={
             <div className="phone-strip">
-              <div className="select part-picker" style={tint(colors[s.part])}>
-                <span>{s.part ? 'Bass' : 'Lead'}</span>
-                <ChevronDown />
-                <select aria-label="Keyboard part" value={s.part} onChange={(e) => selectPart(+e.target.value)}>
-                  <option value={0}>Lead</option>
-                  <option value={1}>Bass</option>
-                </select>
-              </div>
+              <InstrumentPicker />
               <PatternMonitor onOpen={() => setExpanded(false)} />
               <div className="phone-octave">
                 <button aria-label="Octave down" onClick={() => changeOctave(-1)}>
                   <Minus />
                 </button>
-                <b>Oct {s.octave}</b>
+                <b>Oct {keyOctave()}</b>
                 <button aria-label="Octave up" onClick={() => changeOctave(1)}>
                   <Plus />
                 </button>
