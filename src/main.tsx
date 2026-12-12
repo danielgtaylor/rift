@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import { useState } from 'react'
+import synthIcon from '/rift.svg?inline'
 import {
   ChevronLeft,
   ChevronRight,
@@ -78,10 +79,8 @@ function Topbar({ phone }: { phone: boolean }) {
   return (
     <div className="topbar">
       <div className="brand">
-        <svg viewBox="0 0 46 30">
-          <path fill="currentColor" d="M0 29 14 1h9L9 29zm12 0L26 1h9L21 29zm12 0L38 1h8L32 29z" />
-        </svg>
-        RIFT
+        <img src={synthIcon} alt="" draggable={false} />
+        <span>RIFT</span>
       </div>
       <div className="sep" />
       <div className="library">

@@ -11,6 +11,7 @@
   "main": "desktop/main.cjs",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
+    "icons": "node tools/icons.mjs",
     "build": "tsc --noEmit && vite build",
     "build:web": "tsc --noEmit && node tablet/package.mjs --web-only",
     "start": "npm run build && electron .",

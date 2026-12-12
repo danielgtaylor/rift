@@ -204,14 +204,15 @@ header,
   letter-spacing: 0.065em;
   gap: 0.34em;
   line-height: 1;
-  transform: skew(-7deg) scaleX(1.09);
-  transform-origin: left;
   margin-right: 0.45em;
 }
-.brand svg {
-  width: 1.32em;
-  color: var(--aqua);
-  filter: drop-shadow(0 0 8px #4fffd222);
+.brand span {
+  transform: skew(-7deg) scaleX(1.09);
+  transform-origin: left;
+}
+.brand img {
+  width: 1.2em;
+  aspect-ratio: 1;
 }
 .topbar .icon svg,
 .volume svg {

@@ -253,7 +253,7 @@
 @media (max-width: 980px) {
   .touch .topbar .sep,
   .touch .scope,
-  .touch .brand svg,
+  .touch .brand img,
   .touch .sequencer header .sep {
     display: none;
   }

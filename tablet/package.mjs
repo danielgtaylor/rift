@@ -34,7 +34,10 @@ function document(installable) {
 <meta name="description" content="Play two synths, sample sounds and sequence beats with Rift. Save projects locally, add live effects and export stereo WAVs.">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${hash(script)}' blob:; worker-src 'self' blob:; style-src 'unsafe-inline'; font-src data:; img-src 'self' data:; media-src blob:; connect-src 'self' blob:; manifest-src 'self'; base-uri 'none'">
 <title>Rift · Synth, sampler and sequencer</title>
-${installable ? '<link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icon.png"><link rel="icon" href="./icon.png">' : ''}
+${installable ? `<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="./favicon.png">
+<link rel="icon" type="image/svg+xml" sizes="any" href="./rift.svg">` : ''}
 <style>${css}</style></head>
 <body><div id="root"></div>
 ${installable ? '' : '<script type="text/plain" id="licenses">' + licenses.replaceAll(/<\/script/gi, '<\\/script') + '</script>'}
@@ -43,12 +46,16 @@ ${['processor', 'render-worker'].map((id) => `<script type="text/plain" id="${id
 }
 write(web + '/index.html', document(true))
 write(web + '/licenses.txt', licenses)
-for (const file of ['manifest.webmanifest', 'icon.png']) cpSync('tablet/' + file, web + '/' + file)
+const assets = ['manifest.webmanifest', 'icon.png', 'icon-192.png', 'apple-touch-icon.png', 'favicon.png']
+for (const file of assets) cpSync('tablet/' + file, web + '/' + file)
+cpSync('public/rift.svg', web + '/rift.svg')
 cpSync('public/FreePats-CC0.txt', web + '/FreePats-CC0.txt')
-const revision = hash(
-  Buffer.concat(['index.html', 'manifest.webmanifest', 'icon.png'].map((file) => read(web + '/' + file))),
+const files = ['index.html', 'rift.svg', ...assets]
+const revision = hash(Buffer.concat(files.map((file) => read(web + '/' + file))))
+write(
+  web + '/offline.js',
+  read('tablet/offline.js', 'utf8').replace('BUILD_HASH', revision).replace('BUILD_FILES', JSON.stringify(files)),
 )
-write(web + '/offline.js', read('tablet/offline.js', 'utf8').replace('BUILD_HASH', revision))
 console.log('Web folder: ' + web)
 
 if (!webOnly) {

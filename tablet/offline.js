@@ -1,7 +1,7 @@
 // Cache the complete instrument and its icons, never recordings or other web requests.
 const prefix = 'rift-' + self.registration.scope + '-'
 const version = prefix + 'BUILD_HASH'
-const files = ['index.html', 'icon.png', 'manifest.webmanifest']
+const files = BUILD_FILES
 self.addEventListener('install', (event) => {
   // Revalidate each asset when the build changes, even on hosts with long-lived HTTP caches.
   const requests = files.map((file) => new Request(file, { cache: 'reload' }))

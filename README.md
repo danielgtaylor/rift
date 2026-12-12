@@ -92,6 +92,7 @@ Use Node.js 24 and npm. Run `npm ci`, then choose a command.
 | --- | --- |
 | `npm run dev` | Start the local Vite development server. |
 | `npm test` | Run the lightweight Node audio tests. |
+| `npm run icons` | On macOS with librsvg installed, rebuild the app icons from [the synth artwork](tools/icon.svg) and [the small favicon](public/rift.svg). The generated files are checked in. |
 | `npm run build:web` | Create the installable web app in `dist-web/`. Serve it over HTTPS or localhost. |
 | `npm start` | Build and launch the Electron desktop app. |
 | `npm run package` | Package for the current OS and CPU. The macOS build uses local signing and has no notarization. |
