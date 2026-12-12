@@ -492,20 +492,22 @@ function App() {
     </main>
   )
 }
-window.addEventListener('pointerdown', () => void audio.wake(), { once: true })
 if (touch) {
   document.documentElement.classList.add('tablet')
-  // WebKit can suspend audio on lock, app switches and route changes.
+  // A key or pad starts on pointerdown, but WebKit may require touchend to unlock it.
   const resume = () => {
-    if (audio.context?.state !== 'running') void audio.wake()
+    if (audio.context && audio.context.state !== 'running') void audio.wake()
   }
   window.addEventListener('touchend', resume, { passive: true })
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       if (s.playing) play()
       panic()
+      if (audio.ready) audio.syncSession()
     }
   })
+} else {
+  window.addEventListener('pointerdown', () => void audio.wake(), { once: true })
 }
 window.addEventListener('keydown', (e) => {
   const key = e.key.toLowerCase()

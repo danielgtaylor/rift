@@ -5,7 +5,14 @@ const files = ['index.html', 'icon.png', 'manifest.webmanifest']
 self.addEventListener('install', (event) => {
   // Revalidate each asset when the build changes, even on hosts with long-lived HTTP caches.
   const requests = files.map((file) => new Request(file, { cache: 'reload' }))
-  event.waitUntil(caches.open(version).then((cache) => cache.addAll(requests)))
+  // All executable code is in one HTML file. A new cache can take over without
+  // reloading (and interrupting) a running instrument, even with other tabs open.
+  event.waitUntil(
+    caches
+      .open(version)
+      .then((cache) => cache.addAll(requests))
+      .then(() => self.skipWaiting()),
+  )
 })
 self.addEventListener('activate', (event) => {
   event.waitUntil(

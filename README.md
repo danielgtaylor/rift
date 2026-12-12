@@ -18,6 +18,8 @@ Open [Rift in Safari](https://danielgtaylor.github.io/rift/), tap **Share → Mo
 
 Play chords with multiple fingers. Tap **Sound**, **Effects** or **Sequencer** to change views. The moving pattern also opens the sequencer. Drag to paint steps, or enable **Edit steps** and tap a note to change length, pitch or bend. Use the LFO target menu to assign modulation.
 
+If notes light up but you hear nothing, check Rift’s speaker button, the device’s media volume and the selected audio output. Rift requests music playback on touch browsers that support the [Audio Session API](https://developer.mozilla.org/en-US/docs/Web/API/AudioSession/type). On older iPhones, try switching off [Silent Mode](https://bugs.webkit.org/show_bug.cgi?id=237322) as a quick check. To pick up a new build, open Rift online, wait a few seconds and reload. Keep your site data to preserve your songs.
+
 Rift saves songs and samples in local storage on your device. It has no account system or upload service. Browsers, installed web apps and standalone apps can have separate libraries. Clearing site data can remove projects and offline files. Export a WAV to keep a recording of a track.
 
 ## Four-bar grooves

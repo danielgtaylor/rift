@@ -6,6 +6,7 @@ import { makeSample } from './sound.ts'
 import { type Song } from './model.ts'
 
 export const rate = 48000
+export const touch = navigator.maxTouchPoints > 0 || matchMedia('(pointer: coarse)').matches
 // The offline iPad bundle carries both worker scripts inside the document.
 function scriptUrl(id: string, file: string) {
   const source = document.getElementById(id)?.textContent
@@ -36,6 +37,23 @@ class Audio {
   onStep?: (step: number, pattern: number, mask: number) => void
   onError?: (message: string) => void
   song!: Song
+  private micActive = false
+  setMicrophone(active: boolean) {
+    this.micActive = active
+    this.syncSession()
+  }
+  syncSession() {
+    // Safari's default Web Audio session can be silenced by the ringer switch
+    // even while the worklet and output meter are running. Swift handles its own session.
+    if (!touch || nativeShare) return
+    try {
+      const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession
+      const type = this.micActive ? 'play-and-record' : document.hidden ? 'auto' : 'playback'
+      if (session && session.type !== type) session.type = type
+    } catch {
+      // An unavailable or read-only Audio Session API must not prevent Web Audio startup.
+    }
+  }
   async setup() {
     const context = (this.context = new AudioContext({ latencyHint: 'interactive', sampleRate: rate }))
     await context.audioWorklet.addModule(worklet)
@@ -66,6 +84,10 @@ class Audio {
     return this.ready
   }
   send(type: string, payload: object = {}) {
+    if (type === 'start' || type === 'resume' || type === 'note' || type === 'hit') {
+      this.syncSession()
+      if (this.node && this.context?.state !== 'running') void this.wake()
+    }
     const post = () => this.node?.port.postMessage({ type, ...payload })
     if (this.node) post()
     else void this.wake().then(post)

@@ -170,14 +170,24 @@ function SampleGraph() {
 const pctExact = (n: number) => n * 100 + '%'
 let recorder: MediaRecorder | undefined
 let recordingSource = ''
+let requestingInput = false
 async function sample(source: string) {
+  if (requestingInput) return
   if (recorder) {
     if (recorder.state === 'recording') recorder.stop()
     return
   }
   const slot = s.slot
   let stream: MediaStream | undefined, dest: MediaStreamAudioDestinationNode | undefined
+  const release = () => {
+    stream?.getTracks().forEach((track) => track.stop())
+    if (dest) audio.analyser?.disconnect(dest)
+    if (source === 'Mic') audio.setMicrophone(false)
+    recorder = undefined
+  }
+  requestingInput = true
   try {
+    if (source === 'Mic') audio.setMicrophone(true)
     await audio.wake()
     if (source === 'Mic')
       stream = await navigator.mediaDevices.getUserMedia({
@@ -192,11 +202,9 @@ async function sample(source: string) {
     const chunks: Blob[] = []
     r.ondataavailable = (e) => chunks.push(e.data)
     r.onstop = () => {
-      stream?.getTracks().forEach((track) => track.stop())
-      if (dest) audio.analyser?.disconnect(dest)
+      release()
       void importClip(slot, new Blob(chunks, { type: r.mimeType }), source + ' take')
       recordingSource = ''
-      recorder = undefined
       notify()
     }
     r.start()
@@ -206,9 +214,10 @@ async function sample(source: string) {
       if (r.state === 'recording') r.stop()
     }, 59000)
   } catch {
-    stream?.getTracks().forEach((track) => track.stop())
-    recorder = undefined
+    release()
     toast('Recording unavailable. Check audio permissions.')
+  } finally {
+    requestingInput = false
   }
 }
 export function clipDrop(file: File, slot: number) {

@@ -29,7 +29,7 @@ export function useInstrument() {
   )
   return state
 }
-export const touch = navigator.maxTouchPoints > 0 || matchMedia('(pointer: coarse)').matches
+export { touch } from './audio.ts'
 export const state = {
   page: 'Sound' as 'Sound' | 'Effects' | 'Sequencer',
   editSteps: false,
