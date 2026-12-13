@@ -51,6 +51,8 @@ import {
   changeOctave,
   punch,
   hit,
+  finishWriting,
+  writerAction,
 } from './store.ts'
 import { presets, synthCount, clamp, pianoKeys, pct } from './model.ts'
 import { Scope } from './Visuals.tsx'
@@ -249,7 +251,8 @@ const shortcuts = touch
       ['Sound', 'Tap Lead, Bass or Sampler'],
       ['Piano', 'Play chords with several fingers'],
       ['Tempo', 'Slide the BPM up or down'],
-      ['Sequencer', 'Tap or paint a pattern'],
+      ['One shot', 'Tap or drag to paint hits'],
+      ['Synths & chromatic', 'Tap a step, then play a note or chord'],
       ['Edit steps', 'Tap a step to change its notes or length'],
       ['LFO 1 / 2', 'Use the target menu to assign knobs'],
       ['Punch FX', 'Hold a pad, then release'],
@@ -258,7 +261,10 @@ const shortcuts = touch
   : [
       ['Space', 'Play / pause'],
       ['Shift + Space', 'Rewind'],
-      ['R', 'Record selected synth & pads'],
+      ['R', 'Record live keys & pads'],
+      ['One shot', 'Click or drag to paint hits'],
+      ['Synths & chromatic', 'Pick a step, play keys, release to advance'],
+      ['← / → / Delete', 'Back, skip or clear while writing'],
       ['Drag LFO 1 / 2', 'Assign to a knob'],
       ['Drag note edge', 'Length · up or down for bend'],
       ['A W S E D F …', 'Play piano'],
@@ -557,6 +563,7 @@ if (touch) {
 window.addEventListener('keydown', (e) => {
   const key = e.key.toLowerCase()
   if (key === 'escape') {
+    if (s.writer && !s.dialog && !s.cell) finishWriting()
     s.focus = false
     dialog('')
     panic()
@@ -577,6 +584,13 @@ window.addEventListener('keydown', (e) => {
   }
   if (key === ' ') e.preventDefault()
   if (e.repeat) return
+  if (s.writer && !s.cell && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement)) {
+    if (key === 'arrowleft' || key === 'arrowright' || key === 'delete' || key === 'backspace') {
+      e.preventDefault()
+      writerAction(key === 'arrowleft' ? 'back' : key === 'arrowright' ? 'skip' : 'delete')
+      return
+    }
+  }
   if (key === ' ') e.shiftKey ? stop() : play()
   else if (key === 'r') record()
   else if (key === '[' || key === ']') changeOctave(key === '[' ? -1 : 1)

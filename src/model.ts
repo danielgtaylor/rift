@@ -85,7 +85,7 @@ export interface Osc {
 }
 export interface Step {
   notes: number[]
-  // Existing pad steps are one-shots, even when they contain placeholder notes.
+  // Older projects could mix one-shots and notes on a single pad.
   sampleKeys?: boolean
   velocity: number
   bend: number
@@ -94,11 +94,11 @@ export interface Step {
   chance: number
   repeats: number
 }
-export const playsNotes = (track: number, step: Step) => track < synthCount || !!step.sampleKeys
 export type Pattern = (Step | null)[][]
 export interface Track {
   name: string
   sample: number
+  chromatic: boolean
   volume: number
   pan: number
   trim: number
@@ -152,7 +152,7 @@ export function keyboardOctave(song: Song, part: number) {
   return best
 }
 
-export const makeStep = (note = 48, velocity = 0.86): Step => ({
+export const makeStep = (note = sampleRoot, velocity = 0.86): Step => ({
   notes: [note],
   velocity,
   bend: 0,
@@ -164,6 +164,7 @@ export const makeStep = (note = 48, velocity = 0.86): Step => ({
 export const emptyPattern = (): Pattern => Array.from({ length: trackCount }, () => Array(16).fill(null))
 export const makeTrack = (sample: number): Track => ({
   sample,
+  chromatic: false,
   name: sample < 0 ? 'Synth' : sampleNames[sample],
   volume: sample < 0 ? 0.84 : 0.76,
   pan: 0,
@@ -174,6 +175,17 @@ export const makeTrack = (sample: number): Track => ({
   mute: false,
   solo: false,
 })
+export const playsNotes = (track: Track, step?: Step) =>
+  track.sample < 0 || (track.chromatic && step?.sampleKeys !== false)
+
+export function setSampleMode(song: Song, slot: number, chromatic: boolean) {
+  song.tracks[slot].chromatic = chromatic
+  // Explicitly changing mode ends any legacy exceptions. Keep pitches and gates
+  // so trying the pad as a one-shot is reversible even after saving.
+  for (const rows of song.patterns) {
+    for (const step of rows[slot]) if (step) delete step.sampleKeys
+  }
+}
 export const audible = (s: Song, track: number) =>
   !s.tracks[track].mute && (!s.tracks.some((t) => t.solo) || s.tracks[track].solo)
 // A gate is in sixteenth notes. Account for both halves of every swung beat.
@@ -546,7 +558,7 @@ function arrange(p: Arrangement) {
       for (let k = 0; k < lane.length; k++) {
         const mark = lane[k]
         if (mark === '.') continue
-        const step = makeStep(48, mark === 'X' ? 0.97 : mark === 'g' ? 0.35 : 0.73)
+        const step = makeStep(sampleRoot, mark === 'X' ? 0.97 : mark === 'g' ? 0.35 : 0.73)
         if (mark >= '2' && mark <= '4') step.repeats = Number(mark)
         rows[t + synthCount][k] = step
       }
@@ -569,11 +581,14 @@ function classic(p: Groove) {
     kit.beats.forEach((str, t) =>
       [...str].forEach((mark, k) => {
         if (mark === 'x')
-          rows[t + synthCount][k] = makeStep(48, t === 2 ? (k % 4 === 2 ? 0.8 : 0.46) : k % 4 === 0 ? 0.93 : 0.69)
+          rows[t + synthCount][k] = makeStep(
+            sampleRoot,
+            t === 2 ? (k % 4 === 2 ? 0.8 : 0.46) : k % 4 === 0 ? 0.93 : 0.69,
+          )
       }),
     )
     if (p.kit === 5) rows[4][14]!.repeats = 3
-    if (i === 1) rows[6][15] = makeStep(48, 0.58)
+    if (i === 1) rows[6][15] = makeStep(sampleRoot, 0.58)
     if (i === 2) rows[2][12] = null
     if (i === 3) rows[3][14] = { ...makeStep(), repeats: 3 }
     return rows
@@ -632,7 +647,23 @@ export function preset(index = 0): Song {
 type LegacySong = Omit<Song, 'parts'> &
   Pick<Patch, 'oscs' | 'filter' | 'env'> & { lfo: Omit<Lfo, 'seed' | 'routes' | 'steps'> & { target: number } }
 export function upgradeSong(input: Song | LegacySong): Song {
-  if ('parts' in input) return input
+  if ('parts' in input) {
+    input.tracks.forEach((track, slot) => {
+      if (track.chromatic !== undefined) return
+      track.chromatic = false
+      if (slot < synthCount) return
+      const steps = input.patterns.flatMap((rows) => rows[slot])
+      track.chromatic = steps.some((step) => step?.sampleKeys)
+      for (const step of steps) {
+        if (!step) continue
+        // Unpitched hits used to contain an inaudible C3 placeholder.
+        if (step.sampleKeys === undefined) step.notes = [sampleRoot]
+        if (track.chromatic && !step.sampleKeys) step.sampleKeys = false
+        else delete step.sampleKeys
+      }
+    })
+    return input
+  }
   const { oscs, env, filter, lfo: old, ...song } = input
   const first = { ...lfo([10, 0, 18, 19][old.target]), ...old }
   if (old.target === 1) first.routes.push({ slot: 5, amount: 1 })
@@ -646,5 +677,5 @@ export function upgradeSong(input: Song | LegacySong): Song {
     ...rows.map((row) => row.map((cell) => cell && { ...cell, bend: 0, bendStart: 0.5 })),
   ])
   for (const pattern of patterns) pattern.splice(1, 0, Array(16).fill(null))
-  return { ...song, tracks, patterns, parts: [lead, instrument(12)] }
+  return upgradeSong({ ...song, tracks, patterns, parts: [lead, instrument(12)] })
 }

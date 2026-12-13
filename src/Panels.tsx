@@ -13,6 +13,8 @@ import {
   Mic,
   Square,
   Repeat2,
+  Scissors,
+  Piano,
   AudioWaveform,
   Waves,
   Zap,
@@ -33,6 +35,8 @@ import {
   mark,
   changed,
   hit,
+  changeSampleMode,
+  cropSample,
   setSample,
   importClip,
   toast,
@@ -140,7 +144,7 @@ function SampleGraph() {
     const observer = new ResizeObserver(render)
     observer.observe(canvas)
     return () => observer.disconnect()
-  }, [data, t.trim, t.end])
+  }, [data, t.trim, t.end, s.slot])
   return (
     <div
       className="sample-graph graph"
@@ -175,9 +179,12 @@ function SampleGraph() {
           className="sample-head"
         />
       ))}
-      <i style={{ left: pctExact(t.trim) }} />
-      <i style={{ right: pctExact(1 - t.end) }} />
-      <small>C4 · {seconds(((t.end - t.trim) * data.length) / rate)}</small>
+      <i className="trim-start" style={{ left: pctExact(t.trim) }} />
+      <i className="trim-end" style={{ right: pctExact(1 - t.end) }} />
+      <small>
+        {t.chromatic && 'C4 · '}
+        {seconds(((t.end - t.trim) * data.length) / rate)}
+      </small>
     </div>
   )
 }
@@ -303,13 +310,14 @@ function Sampler() {
                 (slot === s.slot ? 'chosen ' : '') + (s.hit === slot || s.mask & (1 << slot) ? 'lit' : '')
               }
               aria-pressed={slot === s.slot}
-              title={track.name + ' · Drop audio here'}
+              title={track.name + (track.chromatic ? ' · Chromatic' : ' · One shot') + ' · Drop audio here'}
               onPointerDown={() => {
                 selectTrack(slot)
                 hit(slot)
               }}
             >
               <kbd>{'ZXCVB'[i]}</kbd>
+              {track.chromatic && <Piano className="pad-mode" aria-label="Chromatic" />}
               <span>{track.name}</span>
             </button>
           )
@@ -320,10 +328,33 @@ function Sampler() {
 }
 function SampleControls() {
   const t = s.song.tracks[s.slot]
+  const trimmed = t.trim > 0 || t.end < 1
   return (
     <>
       <SampleGraph />
       <div className="sample-params">
+        <div className="seg sample-mode" role="group" aria-label="Sample mode">
+          {['One shot', 'Chromatic'].map((label, i) => (
+            <button
+              key={label}
+              className={t.chromatic === !!i ? 'active' : ''}
+              aria-pressed={t.chromatic === !!i}
+              title={
+                i
+                  ? 'Play notes and chords · Pick a step, then play a key'
+                  : 'Trigger the whole sample · Click or drag to paint hits'
+              }
+              onClick={() => changeSampleMode(!!i)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <label>
+          Volume
+          <Slider label="Sample volume" value={t.volume} set={(n) => (t.volume = n)} reset={0.76} />
+          <b>{pct(t.volume)}</b>
+        </label>
         <label>
           Tune{' '}
           <Slider
@@ -337,9 +368,26 @@ function SampleControls() {
           />
           <b>{signed(t.tune)} st</b>
         </label>
-        <button className={t.reverse ? 'active' : ''} onClick={() => edit(() => (t.reverse = !t.reverse))}>
+        <button
+          aria-pressed={t.reverse}
+          className={t.reverse ? 'active' : ''}
+          onClick={() => edit(() => (t.reverse = !t.reverse))}
+        >
           <Repeat2 />
           Reverse
+        </button>
+        <button
+          className="crop-sample"
+          title={
+            trimmed
+              ? 'Permanently remove audio outside the selection on this pad'
+              : 'Drag the waveform edges to select audio to keep'
+          }
+          disabled={!trimmed}
+          onClick={cropSample}
+        >
+          <Scissors />
+          Crop
         </button>
       </div>
     </>
@@ -422,7 +470,11 @@ export function Source({ phone = false }: { phone?: boolean }) {
             <Toggle label={'Oscillator ' + (s.osc ? 'B' : 'A')} on={o.on} flip={() => (o.on = !o.on)} />
           </>
         ) : (
-          <span className="hint">Play this sample on the keys · C4 matches the pad</span>
+          <span className="hint">
+            {s.song.tracks[s.slot].chromatic
+              ? 'Play notes and chords · C4 matches the pad'
+              : 'Keys trigger the full sample · Paint hits in the grid'}
+          </span>
         )}
       </header>
       {s.sampleSelected ? <Sampler /> : <Synth />}

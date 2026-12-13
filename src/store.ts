@@ -1,14 +1,19 @@
-import { phoneLayout } from './layout.ts'
+import { phoneLayout, touch } from './layout.ts'
 import { isClip } from './drums.ts'
 import { useSyncExternalStore } from 'react'
-import { audio, samples } from './audio.ts'
+import { audio, sampleData, samples, rate } from './audio.ts'
+import { StepEntry, holdSource } from './step-entry.ts'
 import {
   preset,
   keyboardOctave,
   synthCount,
   upgradeSong,
   makeStep,
+  playsNotes,
   makeTrack,
+  sampleRoot,
+  setSampleMode,
+  seconds,
   sampleNames,
   type Song,
   type Step,
@@ -34,6 +39,7 @@ export function useInstrument() {
 export const state = {
   page: 'Sound' as 'Sound' | 'Shape' | 'Effects' | 'Sequencer',
   editSteps: false,
+  writer: null as StepEntry | null,
   song: preset(),
   playing: false,
   step: -1,
@@ -155,6 +161,7 @@ export async function load(name: string | number) {
   if (!saved) return
   mark()
   saved.song.volume = s.song.volume
+  s.writer = null
   restore(saved)
   fitPhoneKeys()
   s.recording = false
@@ -167,6 +174,7 @@ export async function load(name: string | number) {
 }
 function restore(data: Saved) {
   s.song = upgradeSong(structuredClone(data.song))
+  if (!playsNotes(s.song.tracks[selectedTrack()])) s.writer = null
   for (const [i, buffer] of Object.entries(data.clips)) {
     if (samples[+i] === buffer) continue
     samples[+i] = buffer
@@ -176,10 +184,14 @@ function restore(data: Saved) {
   if (!s.playing) s.step = -1
   audio.sync(s.song)
 }
-const past: Saved[] = [],
-  future: Saved[] = []
+function historyItem() {
+  const cursor = s.writer && { pattern: s.writer.pattern, track: selectedTrack(), column: s.writer.column }
+  return { ...snapshot(), cursor }
+}
+const past: ReturnType<typeof historyItem>[] = [],
+  future: ReturnType<typeof historyItem>[] = []
 export function mark() {
-  past.push(snapshot())
+  past.push(historyItem())
   if (past.length > 48) past.shift()
   future.length = 0
 }
@@ -189,8 +201,14 @@ export function undo(redo = false) {
     toast(redo ? 'Nothing to redo' : 'Nothing to undo')
     return
   }
-  ;(redo ? past : future).push(snapshot())
+  ;(redo ? past : future).push(historyItem())
   restore(data)
+  if (s.writer) {
+    const cursor = data.cursor
+    s.writer.move(
+      cursor?.track === selectedTrack() && cursor.pattern === s.writer.pattern ? cursor.column : undefined,
+    )
+  }
   changed()
 }
 export function changed() {
@@ -224,12 +242,14 @@ export function stop() {
   audio.send('stop')
 }
 export function record() {
+  s.writer = null
   s.recording = !s.recording
   if (s.recording && !s.playing) play()
   if (s.recording) toast('Recording notes and pads into the grid')
   notify()
 }
 export function panic() {
+  s.writer?.move()
   recordingNotes.clear()
   s.keys.clear()
   s.punch = -1
@@ -239,7 +259,66 @@ export function panic() {
   notify()
 }
 const recordingNotes = new Map<string, Step>()
+export function beginWriting(track: number, pattern: number, column: number) {
+  selectTrack(track)
+  s.recording = false
+  recordingNotes.clear()
+  s.writer = new StepEntry(pattern)
+  s.writer.move(column)
+  revealStep()
+  notify()
+}
+export function finishWriting() {
+  s.writer = null
+  notify()
+}
+// Reveal a selected pitch, but never shift the keyboard under the player's
+// fingers when automatically advancing through the pattern.
+function revealStep() {
+  if (!s.writer) return
+  const track = selectedTrack()
+  const step = s.song.patterns[s.writer.pattern][track][s.writer.column]
+  if (!step || !playsNotes(s.song.tracks[track], step)) return
+  const octaves = phoneLayout() ? 1 : touch ? 2 : 3
+  const low = firstKey(octaves)
+  const high = low + 12 * octaves
+  const pitch = step.notes[0]
+  if (pitch < low) changeOctave(Math.floor((pitch - low) / 12))
+  if (pitch > high) changeOctave(Math.ceil((pitch - high) / 12))
+}
+export function writerAction(action: 'back' | 'skip' | 'hold' | 'delete') {
+  const cursor = s.writer
+  if (!cursor) return
+  const track = selectedTrack()
+  const row = s.song.patterns[cursor.pattern][track]
+  const col = cursor.column
+  if (action === 'delete') {
+    if (row[col])
+      edit(() => {
+        cursor.move(col)
+        row[col] = null
+      })
+    return
+  }
+  if (action === 'hold') {
+    const from = holdSource(s.song.tracks[track], row, col)
+    if (from < 0) return
+    const step = row[from]!
+    if (step.gate < col + 1 - from) edit(() => (step.gate = col + 1 - from))
+  }
+  cursor.move(col + (action === 'back' ? -1 : 1))
+  notify()
+}
 function capture(row: number, note: number, velocity: number, id?: string) {
+  if (s.writer && id && !s.dialog && !s.cell) {
+    const { pattern, column } = s.writer
+    const steps = s.song.patterns[pattern][row]
+    // A chord should take a single undo, no matter how many fingers are down.
+    if (!s.writer.inChord) mark()
+    steps[column] = s.writer.press(id, steps[column], note, velocity)
+    changed()
+    return
+  }
   if (!s.recording) return
   const pattern = s.song.chain ? s.pattern : s.song.pattern
   const steps = s.song.patterns[pattern][row],
@@ -250,9 +329,7 @@ function capture(row: number, note: number, velocity: number, id?: string) {
     if (id && chord && [...recordingNotes.values()].includes(chord)) {
       if (!chord.notes.includes(note) && chord.notes.length < 6) chord.notes.push(note)
     } else {
-      const step = makeStep(note, velocity)
-      if (id && row >= synthCount) step.sampleKeys = true
-      steps[i] = step
+      steps[i] = makeStep(note, velocity)
     }
     if (id) recordingNotes.set(id, steps[i]!)
   })
@@ -261,6 +338,7 @@ export function noteOn(note: number, id: string, velocity = 0.84) {
   if (s.keys.has(id)) noteOff(id)
   const track = selectedTrack()
   s.keys.set(id, { note, down: performance.now(), track })
+  if (!playsNotes(s.song.tracks[track])) return hit(track, velocity)
   audio.send('note', { note, id, velocity, part: track })
   capture(track, note, velocity, id)
   notify()
@@ -276,6 +354,7 @@ export function noteOff(id: string) {
   }
   recordingNotes.delete(id)
   s.keys.delete(id)
+  s.writer?.release(id)
   audio.send('off', { id, duration })
   notify()
 }
@@ -283,7 +362,7 @@ let hitTimer = 0
 export function hit(track: number, velocity = 0.95) {
   s.hit = track
   audio.send('hit', { track, velocity })
-  capture(track, 48, velocity)
+  capture(track, sampleRoot, velocity)
   notify()
   clearTimeout(hitTimer)
   hitTimer = window.setTimeout(() => {
@@ -301,6 +380,7 @@ export function setSample(slot: number, sample: number, name?: string) {
     const t = s.song.tracks[slot]
     s.song.tracks[slot] = {
       ...makeTrack(sample),
+      chromatic: t.chromatic,
       mute: t.mute,
       solo: t.solo,
       volume: t.volume,
@@ -311,17 +391,35 @@ export function setSample(slot: number, sample: number, name?: string) {
   selectTrack(slot)
   hit(slot)
 }
+export function changeSampleMode(chromatic: boolean) {
+  if (s.song.tracks[s.slot].chromatic === chromatic) return
+  s.writer = null
+  for (const id of s.keys.keys()) noteOff(id)
+  edit(() => setSampleMode(s.song, s.slot, chromatic))
+}
+function installClip(slot: number, buffer: Float32Array) {
+  const id = 21 + slot - synthCount
+  samples[id] = buffer
+  audio.node?.port.postMessage({ type: 'sample', id, buffer })
+  Object.assign(s.song.tracks[slot], { sample: id, trim: 0, end: 1 })
+}
+export function cropSample() {
+  const t = s.song.tracks[s.slot]
+  if (t.trim === 0 && t.end === 1) return
+  const source = sampleData(t.sample)
+  // Never mutate a factory sound, another pad's audio or a buffer in undo history.
+  const clip = source.slice(Math.floor(t.trim * source.length), Math.ceil(t.end * source.length))
+  edit(() => installClip(s.slot, clip))
+  toast('Cropped to ' + seconds(clip.length / rate) + ' · Undo to restore')
+}
 export async function importClip(slot: number, file: Blob, name: string) {
   try {
     const buffer = await audio.decode(file)
     if (buffer.length < 100) throw Error('Clip too short')
-    mark()
-    const id = 20 + slot - synthCount + 1
-    samples[id] = buffer
-    audio.send('sample', { id, buffer })
-    const t = s.song.tracks[slot]
-    Object.assign(t, { name: name.slice(0, 20), sample: id, trim: 0, end: 1, tune: 0, reverse: false })
-    changed()
+    edit(() => {
+      installClip(slot, buffer)
+      Object.assign(s.song.tracks[slot], { name: name.slice(0, 20), tune: 0, reverse: false })
+    })
     selectTrack(slot)
     hit(slot)
   } catch (e) {
@@ -343,6 +441,7 @@ export const selectedTrack = () => (s.sampleSelected ? s.slot : s.part)
 export function selectTrack(track: number) {
   // Switching keyboards can remove the touched keys before they receive a pointer-up.
   if (track !== selectedTrack()) {
+    s.writer = null
     for (const id of s.keys.keys()) noteOff(id)
   }
   s.sampleSelected = track >= synthCount

@@ -349,6 +349,33 @@ main.phone {
 .phone .sample-bar button svg {
   display: none;
 }
+.phone .sample-params {
+  flex-wrap: wrap;
+}
+.phone .sample-mode {
+  flex: 1;
+}
+.phone .sample-mode button {
+  flex: 1;
+  padding: 0 3px;
+}
+.phone .sample-params label {
+  order: 1;
+  flex: 1 0 45%;
+  gap: 5px;
+}
+.phone .sample-params b {
+  min-width: 3em;
+  font-size: 11px;
+}
+.phone .sample-params input {
+  height: 26px;
+}
+@container (max-width: 370px) {
+  .phone .sample-params button svg {
+    display: none;
+  }
+}
 .phone .sample-bar .select {
   font-size: 13px;
 }
@@ -356,7 +383,7 @@ main.phone {
   flex-shrink: 0;
 }
 .phone .sampler .sample-pads {
-  flex: 0 0 25%;
+  flex: 1;
   gap: 4px;
 }
 .phone .sample-pads button {
@@ -408,6 +435,18 @@ main.phone {
 .phone .sequencer .edit-steps {
   padding-inline: 9px;
   font-size: 12px;
+}
+.phone .write-toggle,
+.phone .write-action {
+  height: var(--row);
+  min-height: 0;
+  min-width: var(--row);
+  padding-inline: 8px;
+  font-size: 12px;
+}
+.phone .write-position {
+  font-size: 13px;
+  margin: 0;
 }
 .phone .pattern {
   flex: 1;
@@ -714,9 +753,6 @@ main.phone.wide {
 .phone.wide .performance {
   gap: 5px;
 }
-.phone.wide .sampler .sample-pads {
-  flex-basis: 22%;
-}
 @media (max-width: 700px) {
   .wide .topbar .brand {
     display: none;
@@ -771,13 +807,28 @@ main.phone.wide {
     height: 32px;
   }
 }
-@container (max-height:255px) {
+@container (max-height: 300px) {
   .phone .sampler {
     gap: 4px;
   }
-  .phone .sampler .sample-graph {
-    min-height: 42px;
+  .phone .sample-pads .pad-mode {
+    display: none;
   }
+  .phone .sampler .sample-graph {
+    min-height: 36px;
+  }
+  .phone .sample-mode button {
+    min-height: 0;
+    height: 27px;
+  }
+  .phone .sample-params {
+    row-gap: 2px;
+  }
+  .phone .sample-params input {
+    height: 20px;
+  }
+}
+@container (max-height: 255px) {
   .phone .section-body {
     gap: 4px;
     padding: 5px;

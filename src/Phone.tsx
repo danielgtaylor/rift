@@ -1,10 +1,10 @@
 import { useState } from 'react'
-import { AudioLines, Grid2X2, SlidersHorizontal, Spline, Maximize2, Minimize2, Minus, Plus } from 'lucide-react'
-import { state as s, activePattern, notify, changeOctave, keyOctave } from './store.ts'
+import { AudioLines, Grid2X2, SlidersHorizontal, Spline, Maximize2, Minimize2 } from 'lucide-react'
+import { state as s, activePattern, notify } from './store.ts'
 import { colors, patterns } from './model.ts'
 import { Grid } from './Grid.tsx'
 import { Source, Modulators, Effects, SampleTrim } from './Panels.tsx'
-import { Keyboard, InstrumentPicker } from './Keyboard.tsx'
+import { Keyboard, InstrumentPicker, OctaveControls } from './Keyboard.tsx'
 
 function switchPage(page: typeof s.page) {
   s.focus = false
@@ -78,13 +78,7 @@ export function PhoneStudio({ wide }: { wide: boolean }) {
               <InstrumentPicker />
               <PatternMonitor onOpen={() => setExpanded(false)} />
               <div className="phone-octave">
-                <button aria-label="Octave down" onClick={() => changeOctave(-1)}>
-                  <Minus />
-                </button>
-                <b>Oct {keyOctave()}</b>
-                <button aria-label="Octave up" onClick={() => changeOctave(1)}>
-                  <Plus />
-                </button>
+                <OctaveControls />
               </div>
               {wide && (
                 <button

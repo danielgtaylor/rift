@@ -63,7 +63,13 @@ export class Engine {
     for (let t = 0; t < song.tracks.length; t++) {
       if (!audible(song, t)) this.mask &= ~(1 << t)
     }
-    for (const h of this.hits) {
+    // Cropping or replacing a clip invalidates positions in the old buffer.
+    for (let i = this.hits.length - 1; i >= 0; i--) {
+      const h = this.hits[i]
+      if (h.data !== this.samples[song.tracks[h.track].sample]) {
+        this.hits.splice(i, 1)
+        continue
+      }
       if (h.key?.id === 'seq' && !audible(song, h.track)) h.key.gate = Math.min(h.age, h.key.gate)
     }
   }
@@ -153,7 +159,7 @@ export class Engine {
       if (!(this.mask & (1 << t))) continue
       const cell = rows[t][this.step]
       if (!cell || this.tick % (12 / cell.repeats) !== 0) continue
-      if (playsNotes(t, cell))
+      if (playsNotes(this.song.tracks[t], cell))
         for (const pitch of cell.notes)
           this.note(
             pitch,

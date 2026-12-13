@@ -1,5 +1,5 @@
 import { useRef, useEffect, type ReactNode } from 'react'
-import { Minus, Plus, Zap, ChevronDown, AudioLines, Activity, Grid2X2 } from 'lucide-react'
+import { Minus, Plus, Zap, ChevronDown, AudioLines, Activity, Grid2X2, Piano } from 'lucide-react'
 import { audio } from './audio.ts'
 import { touch } from './layout.ts'
 import {
@@ -14,7 +14,7 @@ import {
   firstKey,
   keyOctave,
 } from './store.ts'
-import { noteName, pianoKeys, punchNames, clamp, colors, sampleRoot, synthCount } from './model.ts'
+import { noteName, pianoKeys, punchNames, clamp, colors, sampleRoot, synthCount, playsNotes } from './model.ts'
 import { tint, drag } from './controls.tsx'
 
 const icons = [
@@ -57,7 +57,13 @@ function Wheel({ bend = false }: { bend?: boolean }) {
 
 export function InstrumentPicker() {
   const track = selectedTrack()
-  const Icon = s.sampleSelected ? Grid2X2 : s.part ? Activity : AudioLines
+  const Icon = s.sampleSelected
+    ? s.song.tracks[track].chromatic
+      ? Piano
+      : Grid2X2
+    : s.part
+      ? Activity
+      : AudioLines
   const name = s.song.tracks[track].name
   return (
     <div className="select part-picker" style={tint(colors[track])} title={name + ' · Switch instrument'}>
@@ -81,10 +87,29 @@ export function InstrumentPicker() {
   )
 }
 
+export function OctaveControls() {
+  if (!playsNotes(s.song.tracks[selectedTrack()])) return <b className="one-shot">One shot</b>
+  return (
+    <>
+      <button aria-label="Octave down" onClick={() => changeOctave(-1)} title="Octave down [">
+        <Minus />
+      </button>
+      <b>Oct {keyOctave()}</b>
+      <button aria-label="Octave up" onClick={() => changeOctave(1)} title="Octave up ]">
+        <Plus />
+      </button>
+    </>
+  )
+}
+
 export function Keyboard({ octaves = touch ? 2 : 3, controls }: { octaves?: number; controls?: ReactNode }) {
   const offset = firstKey(octaves),
     track = selectedTrack(),
     active = [...s.keys.values()].filter((key) => key.track === track)
+  const step = s.writer && s.song.patterns[s.writer.pattern][track][s.writer.column]
+  const instrument = s.song.tracks[track]
+  const pitched = playsNotes(instrument)
+  const pitches = step && playsNotes(instrument, step) ? step.notes : []
   const piano = useRef<HTMLDivElement>(null)
   useEffect(() => {
     let frame = 0,
@@ -110,7 +135,7 @@ export function Keyboard({ octaves = touch ? 2 : 3, controls }: { octaves?: numb
   const keys = Array.from({ length: octaves * 12 + 1 }, (_, i) => {
     const n = i + offset,
       black = [1, 3, 6, 8, 10].includes(n % 12),
-      root = s.sampleSelected && n === sampleRoot
+      root = instrument.chromatic && n === sampleRoot
     const pos = white - (black ? 0.305 : 0)
     if (!black) white++
     const play = (id: number, y: number, height: number) =>
@@ -118,9 +143,10 @@ export function Keyboard({ octaves = touch ? 2 : 3, controls }: { octaves?: numb
     return (
       <button
         key={n}
-        title={noteName(n) + (root ? ' · Matches the pad' : '')}
+        title={pitched ? noteName(n) + (root ? ' · Matches the pad' : '') : instrument.name + ' · One shot'}
         data-note={n}
-        aria-label={noteName(n)}
+        data-written={pitches.includes(n) || undefined}
+        aria-label={pitched ? noteName(n) : 'Trigger ' + instrument.name}
         className={
           'key ' +
           (black ? 'black ' : 'white ') +
@@ -162,7 +188,7 @@ export function Keyboard({ octaves = touch ? 2 : 3, controls }: { octaves?: numb
         onPointerUp={(e) => noteOff('pointer' + e.pointerId)}
         onPointerCancel={(e) => noteOff('pointer' + e.pointerId)}
       >
-        {n % 12 === 0 && <small>{noteName(n)}</small>}
+        {pitched && n % 12 === 0 && <small>{noteName(n)}</small>}
         <span>{pianoKeys[i]?.toUpperCase()}</span>
       </button>
     )
@@ -175,17 +201,11 @@ export function Keyboard({ octaves = touch ? 2 : 3, controls }: { octaves?: numb
           <div className="octave">
             <InstrumentPicker />
             <div>
-              <button onClick={() => changeOctave(-1)} title="Octave down [">
-                <Minus />
-              </button>
-              <b>Oct {keyOctave()}</b>
-              <button onClick={() => changeOctave(1)} title="Octave up ]">
-                <Plus />
-              </button>
+              <OctaveControls />
             </div>
           </div>
         )}
-        <Wheel bend />
+        {pitched && <Wheel bend />}
         {!s.sampleSelected && <Wheel />}
         <div className="keys" ref={piano}>
           {keys}

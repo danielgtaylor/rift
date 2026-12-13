@@ -118,7 +118,9 @@ export function Slider({ slot, label, value, set, min = 0, max = 1, step = 0.001
       aria-label={label}
       style={{ '--pct': pct((value - min) / (max - min)) } as CSSProperties}
       onPointerDown={() => mark()}
-      onKeyDown={() => mark()}
+      onKeyDown={(e) => {
+        if (e.key.startsWith('Arrow') || ['Home', 'End', 'PageUp', 'PageDown'].includes(e.key)) mark()
+      }}
       onChange={(e) => {
         set(+e.target.value)
         changed()

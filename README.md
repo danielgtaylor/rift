@@ -20,7 +20,7 @@ Open [Rift](https://danielgtaylor.github.io/rift/) on your phone. Tap the preset
 
 - **Sound** selects Lead, Bass or Sampler. The colored menu above the keys shows the current instrument. Pick another sound there to switch the keyboard and editor together.
 - **Shape** opens the filter, envelope and two LFOs. Tap an LFO’s target menu to assign a knob. For samples this tab becomes **Trim**, with a larger waveform.
-- **Steps** shows one track at a time. Pick a colored track, tap or drag across its 16 steps, or turn on **Edit steps** and tap a note for pitch, length, bends and chords. The small moving grid shows all seven tracks. Tap the sliders icon for swing, undo, redo and pattern tools.
+- **Steps** shows one track at a time. Pick a colored track. For synths and chromatic samples, tap a step and play a key. For one-shots, tap or drag to paint hits. Turn on **Edit steps** for finer adjustments. The small moving grid shows all seven tracks. Tap the sliders icon for swing, undo, redo and pattern tools.
 - **Effects** opens the rack. Tap the effect icon to switch it on or off, or its name for more controls.
 - **•••** opens project saving, WAV export, master volume, rewind and the metronome.
 
@@ -30,7 +30,7 @@ Turn the phone sideways and tap the expand icon beside the octave controls for [
 
 Open [Rift in Safari](https://danielgtaylor.github.io/rift/), tap **Share → More → Add to Home Screen**, turn on **Open as Web App** and tap **Add**. Launch the icon once while online so the instrument can finish caching. [Apple’s Home Screen guide](https://support.apple.com/en-gb/guide/ipad/ipad8f1f7a29/ipados) covers the installation steps.
 
-Play chords with multiple fingers. Tap **Sound**, **Effects** or **Sequencer** to change views. The moving pattern also opens the sequencer. Drag to paint steps, or enable **Edit steps** and tap a note to change length, pitch or bend. Use the LFO target menu to assign modulation.
+Play chords with multiple fingers. Tap **Sound**, **Effects** or **Sequencer** to change views. The moving pattern also opens the sequencer. Tap a step and play a note, or drag to paint one-shots. Enable **Edit steps** and tap a note to change length, pitch or bend. Use the LFO target menu to assign modulation.
 
 If notes light up but you hear nothing, check Rift’s speaker button, the device’s media volume and the selected audio output. Rift requests music playback on touch browsers that support the [Audio Session API](https://developer.mozilla.org/en-US/docs/Web/API/AudioSession/type). On older iPhones, try switching off [Silent Mode](https://bugs.webkit.org/show_bug.cgi?id=237322) as a quick check. To pick up a new build, open Rift online, wait a few seconds and reload. Keep your site data to preserve your songs.
 
@@ -70,16 +70,19 @@ The keyboard icon in the waveform display opens the instrument list. Pick any of
 
 ## Samples and recording
 
-- Select **Sampler** and tap a pad. Play its sound on the piano, computer keyboard or MIDI controller. The highlighted **C4** plays the pad at its current tuning. Lower keys play it slower and higher keys play it faster. Try recording a single sung word and playing a chord.
-- Release a key to fade out that note. Pads and **Z X C V B** trigger the whole clip. Choose **Lead** or **Bass** to return to a synth.
-- Click a sample track name or **Sampler**. Tap a pad or press **Z X C V B**. Pick one of 32 sounds, drop audio on a pad, or use **Import**. Clips are downmixed to mono at 48 kHz and limited to 60 seconds.
+- Select **Sampler** and tap a pad. Pick one of 32 sounds, drop audio on the pad, or use **Import**. Clips are downmixed to mono at 48 kHz and limited to 60 seconds.
+- **One shot** is the default. Any key triggers the full selection at the pad’s tuning. Click or drag across its sequencer row to add or erase hits.
+- Choose **Chromatic** to play notes and chords on the piano, computer keyboard or MIDI controller. **C4** matches the pad. Lower keys play it slower and higher keys play it faster. Release a key to fade out its note. Try recording a single sung word and playing a chord.
+- The mode applies to this pad across all four patterns. Switching back to Chromatic restores the pitches of steps you kept. The pads and **Z X C V B** always trigger the full selection.
 - **Mic** asks for microphone access. **Resample** records the output including punch effects. Press the same button to stop and load the recording onto the selected pad. Recording stops automatically after 59 seconds.
-- Drag the ends of a waveform to trim. Double-click to restore the full sample. Tune or reverse it, and use the track's three-dot menu for volume and pan.
+- Adjust **Volume**, **Tune** and **Reverse** for each pad. Volume is linked to the track mixer, where you can also set pan.
+- Drag the waveform edges to trim playback. Double-click to reset the edges. **Crop** permanently removes audio outside the selection from this pad’s clip. It leaves the original file and other pads alone. Use **Undo** to recover the previous clip during this session.
 
 ## Sequencing and export
 
-- Click or drag across steps to paint or erase. Scroll a note to change pitch. Scroll a one-shot step or Shift-scroll a note for velocity. Right-click or Shift-click to edit a step, add chord tones, or change probability and repeats.
-- Recording the sample keyboard puts pitches and chords on that pad’s track. You can also open a pad step and choose **Notes** to give it a pitch, length or bend. Choose **One shot** to play the full sample.
+- Click a step on Lead, Bass or a chromatic pad and play a key or chord. Release the last key to advance. Playback is optional. The highlighted pitches show the current step. Replacing them keeps its length, velocity, bend, chance and repeats.
+- **Skip** leaves a step untouched. **Hold** extends the preceding note into an empty step. **Delete** clears the selected step. Use **←** and **→** to move. **Done** or **Esc** returns the keys to free play. You can also start painting one-shots immediately.
+- Scroll a note to change pitch. Scroll a one-shot step or Shift-scroll a note for velocity. Right-click or Shift-click to edit a step, add chord tones, or change probability and repeats.
 - Drag the right edge of a note horizontally to shorten or extend it. The line under the pitch shows short lengths and shaded cells show held notes. Drag vertically from the same edge to bend up or down. Double-click the edge to reset.
 - Right-click for finer control. Length ranges from 1/16 of a step to 16 steps. Bend moves up or down by up to 24 semitones. **Start bend** sets where the slide begins as a percentage of the note length. The starting pitch, duration and bend apply to the step, including its chord tones.
 - Press **R** to record keys and pads into the current sixteenth-note steps. Press **R** again to disarm. **Space** pauses or resumes. **Shift + Space** rewinds.

@@ -101,7 +101,8 @@ test('sample tracks sequence pitched chords alongside existing one-shot steps', 
   song.swing = 0
   const rows = song.patterns[0]
   for (const row of rows) row.fill(null)
-  rows[2][0] = { ...makeStep(60), sampleKeys: true, notes: [60, 67], gate: 0.5 }
+  song.tracks[2].chromatic = true
+  rows[2][0] = { ...makeStep(60), notes: [60, 67], gate: 0.5 }
   rows[3][0] = makeStep(48)
   const engine = new Engine(song, 24000)
   engine.start()
@@ -115,6 +116,25 @@ test('sample tracks sequence pitched chords alongside existing one-shot steps', 
     engine.hits.map((h) => h.track),
     [3],
   )
+})
+
+test('replacing a cropped clip stops only voices using its old buffer', () => {
+  const song = preset()
+  const engine = new Engine(song, 24000)
+  song.tracks[2].sample = 21
+  const original = engine.samples[0]
+  engine.samples[21] = original
+  engine.hit(2, 1)
+  engine.hit(3, 1)
+  engine.samples[21] = original.slice(100, 500)
+  engine.sync(song)
+  assert.deepEqual(
+    engine.hits.map((h) => h.track),
+    [3],
+  )
+  engine.hit(2, 1)
+  assert.equal(engine.hits[1].data.length, 400)
+  assert.equal(engine.samples[0], original)
 })
 
 test('a released voice ends and slow one-bar delay stays in bounds', () => {

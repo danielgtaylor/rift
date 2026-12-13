@@ -77,6 +77,21 @@
   background: #193534;
   border-color: #336961;
 }
+.touch .write-toggle,
+.touch .write-action {
+  min-height: 38px;
+  padding-inline: 9px;
+}
+.edit-steps {
+  gap: 0.25em;
+}
+@media (max-width: 980px) {
+  .touch .steps-label,
+  .touch .write-toggle svg,
+  .touch .write-action:not(.write-delete) svg {
+    display: none;
+  }
+}
 .touch-nav .mini-grid {
   gap: 12px;
   padding-inline: 12px;
@@ -127,6 +142,18 @@
 }
 .touch :is(.sample-bar, .sample-params) button {
   height: 37px;
+}
+@media (max-width: 900px) and (orientation: portrait) {
+  .touch:not(.phone) .sample-params {
+    flex-wrap: wrap;
+  }
+  .touch:not(.phone) .sample-mode {
+    margin-right: auto;
+  }
+  .touch:not(.phone) .sample-params label {
+    order: 1;
+    flex: 1 0 45%;
+  }
 }
 .touch .sampler .hint,
 .touch .source .hint,
