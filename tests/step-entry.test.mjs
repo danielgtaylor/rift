@@ -1,3 +1,4 @@
+import { vary } from '../src/groove.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { makeStep, makeTrack, playsNotes, preset, sampleRoot, setSampleMode, upgradeSong } from '../src/model.ts'
@@ -81,4 +82,25 @@ test('older mixed pads keep their hits at full length and their played notes at 
   setSampleMode(song, 2, true)
   assert.equal(playsNotes(pad, row[0]), true)
   assert.deepEqual(row[0].notes, [sampleRoot])
+})
+
+test('rolling variations changes only the requested track and pattern', () => {
+  const song = preset()
+  const original = structuredClone(song)
+  for (let n = 0; n < 5; n++) vary(song, 0, 0, 3, 4)
+  song.patterns[0][4] = original.patterns[0][4]
+  assert.deepEqual(song, original)
+})
+
+test('a melodic variation preserves chord intervals, rhythm and expression', () => {
+  const song = preset()
+  const row = song.patterns[0][0]
+  row.fill(null)
+  const original = { ...makeStep(60), notes: [60, 64, 67], gate: 2.5, bend: 2, chance: 0.65 }
+  row[7] = structuredClone(original)
+  vary(song, 0, 0, 3, 0)
+  assert.equal(row.filter(Boolean).length, 1)
+  const offset = row[7].notes[0] - 60
+  assert.notEqual(offset, 0)
+  assert.deepEqual(row[7], { ...original, notes: original.notes.map((n) => n + offset) })
 })

@@ -37,6 +37,7 @@ class Audio {
   analyser?: AnalyserNode
   node?: AudioWorkletNode
   ready?: Promise<void>
+  onCapture?: (samples: Int16Array<ArrayBuffer>, done: boolean) => void
   onStep?: (step: number, pattern: number, mask: number) => void
   onError?: (message: string) => void
   song!: Song
@@ -67,7 +68,8 @@ class Audio {
     }))
     node.onprocessorerror = () => this.onError?.('Audio engine stopped. Reload Rift to restart it.')
     node.port.onmessage = ({ data }) => {
-      if (data.display) this.visual = data
+      if (data.pcm) this.onCapture?.(data.pcm, data.done)
+      else if (data.display) this.visual = data
       else this.onStep?.(data.step, data.pattern, data.mask)
     }
     this.analyser = context.createAnalyser()
@@ -121,25 +123,31 @@ class Audio {
         worker.terminate()
         const wav = new Blob([data], { type: 'audio/wav' })
         const name = song.name + ' - ' + (song.chain ? 'Chain' : 'ABCD'[song.pattern]) + '.wav'
-        if (nativeShare) {
-          const reader = new FileReader()
-          reader.onerror = () => reject(reader.error)
-          reader.onload = () => {
-            const audio = String(reader.result).split(',')[1]
-            nativeShare.postMessage({ name, audio }).then(resolve, reject)
-          }
-          reader.readAsDataURL(wav)
-          return
-        }
-        const a = document.createElement('a')
-        a.href = URL.createObjectURL(wav)
-        a.download = name
-        a.click()
-        setTimeout(() => URL.revokeObjectURL(a.href), 10000)
-        resolve()
+        saveWav(wav, name).then(resolve, reject)
       }
       worker.postMessage({ song, samples, rate })
     })
   }
 }
 export const audio = new Audio()
+
+export function saveWav(wav: Blob, name: string) {
+  return new Promise<void>((resolve, reject) => {
+    if (nativeShare) {
+      const reader = new FileReader()
+      reader.onerror = () => reject(reader.error)
+      reader.onload = () => {
+        const audio = String(reader.result).split(',')[1]
+        nativeShare.postMessage({ name, audio }).then(resolve, reject)
+      }
+      reader.readAsDataURL(wav)
+      return
+    }
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(wav)
+    a.download = name
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000)
+    resolve()
+  })
+}

@@ -1,3 +1,4 @@
+import { wavHeader } from './wav.ts'
 import { type Song } from './model.ts'
 import { Engine } from './engine.ts'
 export function renderLoop(song: Song, samples: Float32Array[], rate: number) {
@@ -7,23 +8,9 @@ export function renderLoop(song: Song, samples: Float32Array[], rate: number) {
   })
   engine.start()
   const frames = Math.round(((rate * 240) / song.bpm) * (song.chain ? 4 : 1))
-  const wav = new ArrayBuffer(44 + frames * 4),
-    view = new DataView(wav)
-  function str(i: number, s: string) {
-    for (const c of s) view.setUint8(i++, c.charCodeAt(0))
-  }
-  str(0, 'RIFF')
-  view.setUint32(4, 36 + frames * 4, true)
-  str(8, 'WAVEfmt ')
-  view.setUint32(16, 16, true)
-  view.setUint16(20, 1, true)
-  view.setUint16(22, 2, true)
-  view.setUint32(24, rate, true)
-  view.setUint32(28, rate * 4, true)
-  view.setUint16(32, 4, true)
-  view.setUint16(34, 16, true)
-  str(36, 'data')
-  view.setUint32(40, frames * 4, true)
+  const wav = new ArrayBuffer(44 + frames * 4)
+  new Uint8Array(wav).set(new Uint8Array(wavHeader(frames * 4, rate)))
+  const view = new DataView(wav)
   const left = new Float32Array(128),
     right = new Float32Array(128)
   const seam = Math.round(rate * 0.004),

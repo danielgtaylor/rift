@@ -13,7 +13,6 @@ import {
   VolumeX,
   Settings2,
   Play,
-  Circle,
   Metronome,
   FileAudio2,
   FolderOpen,
@@ -65,6 +64,8 @@ import { PatternMonitor, PhoneStudio } from './Phone.tsx'
 import './style.css'
 import './tablet.css'
 import './phone.css'
+import './play.css'
+import { RecordControl, RecordModes, TakeReview } from './Recording.tsx'
 
 function dialog(type: typeof s.dialog) {
   s.dialog = type
@@ -87,14 +88,24 @@ function Topbar({ phone }: { phone: boolean }) {
       </div>
       <div className="sep" />
       <div className="library">
-        <button title="Previous preset" onClick={() => cycle(-1)}>
+        <button title="Previous demo · Load whole project" onClick={() => cycle(-1)}>
           <ChevronLeft />
         </button>
-        <button title="Preset library" onClick={() => dialog('library')}>
-          <span>{song.name}</span>
+        <button
+          aria-label={'Projects & demos · ' + song.name}
+          title="Projects & demos"
+          onClick={() => dialog('library')}
+        >
+          <span>
+            <small>
+              Projects<span> &amp; demos</span>
+            </small>
+            {song.name}
+          </span>
+          {s.dirty && <i title="Unsaved changes" className="unsaved" />}
           <ChevronDown />
         </button>
-        <button title="Next preset" onClick={() => cycle(1)}>
+        <button title="Next demo · Load whole project" onClick={() => cycle(1)}>
           <ChevronRight />
         </button>
         {phone && <Scope />}
@@ -112,14 +123,7 @@ function Topbar({ phone }: { phone: boolean }) {
         >
           {s.playing ? <Pause /> : <Play />}
         </button>
-        <button
-          title="Record notes & pads (R)"
-          aria-label="Record"
-          className={'rec ' + (s.recording ? 'rec-active' : '')}
-          onClick={record}
-        >
-          <Circle />
-        </button>
+        <RecordControl />
       </div>
       <div
         className="tempo"
@@ -201,13 +205,14 @@ function Volume() {
             prevVolume = song.volume
             song.volume = 0
           } else song.volume = prevVolume
-          changed()
+          changed(false)
         }}
       >
         {song.volume ? <Volume2 /> : <VolumeX />}
       </button>
       <Slider
         label="Master volume"
+        content={false}
         title={'Master volume · ' + pct(song.volume)}
         value={song.volume}
         set={(n) => (song.volume = n)}
@@ -252,6 +257,7 @@ const shortcuts = touch
       ['Piano', 'Play chords with several fingers'],
       ['Tempo', 'Slide the BPM up or down'],
       ['One shot', 'Tap or drag to paint hits'],
+      ['Jam', 'Play without writing steps'],
       ['Synths & chromatic', 'Tap a step, then play a note or chord'],
       ['Edit steps', 'Tap a step to change its notes or length'],
       ['LFO 1 / 2', 'Use the target menu to assign knobs'],
@@ -261,7 +267,8 @@ const shortcuts = touch
   : [
       ['Space', 'Play / pause'],
       ['Shift + Space', 'Rewind'],
-      ['R', 'Record live keys & pads'],
+      ['R', 'Record notes to the grid or the live mix to WAV'],
+      ['Jam', 'Play without writing steps'],
       ['One shot', 'Click or drag to paint hits'],
       ['Synths & chromatic', 'Pick a step, play keys, release to advance'],
       ['← / → / Delete', 'Back, skip or clear while writing'],
@@ -330,7 +337,7 @@ function Dialog({ phone }: { phone: boolean }) {
   const library = s.dialog === 'library',
     factory = presets.some((p) => p.name === name.trim())
   const title = library
-    ? 'Preset library'
+    ? 'Projects & demos'
     : s.dialog === 'save'
       ? 'Save project'
       : s.dialog === 'help'
@@ -356,15 +363,12 @@ function Dialog({ phone }: { phone: boolean }) {
         </header>
         {library ? (
           <>
-            <div className="presets">
-              {presets.map((p, i) => (
-                <button key={p.name} onClick={() => load(i)} className={s.song.name === p.name ? 'current' : ''}>
-                  <b>{p.name}</b>
-                  <span>{p.type}</span>
-                  <small>{p.bpm} BPM</small>
-                </button>
-              ))}
-            </div>
+            {s.draft && (
+              <button className="soft draft" onClick={() => load(null)}>
+                <Undo2 />
+                Return to draft · {s.draft}
+              </button>
+            )}
             {s.library.length > 0 && (
               <>
                 <h3>My projects</h3>
@@ -387,6 +391,16 @@ function Dialog({ phone }: { phone: boolean }) {
                 ))}
               </>
             )}
+            <h3>Demos · Loads the whole project</h3>
+            <div className="presets">
+              {presets.map((p, i) => (
+                <button key={p.name} onClick={() => load(i)} className={s.song.name === p.name ? 'current' : ''}>
+                  <b>{p.name}</b>
+                  <span>{p.type}</span>
+                  <small>{p.bpm} BPM</small>
+                </button>
+              ))}
+            </div>
           </>
         ) : s.dialog === 'save' ? (
           <form
@@ -435,8 +449,8 @@ function Dialog({ phone }: { phone: boolean }) {
               {s.song.bpm} BPM
             </p>
             <p>
-              Stereo WAV · 48 kHz · 16 bit. Includes rack effects and the current track mix. Live playing and punch
-              effects can be captured with Resample.
+              Stereo WAV · 48 kHz · 16 bit. Includes rack effects and the current track mix. To capture live
+              playing and Punch FX, choose Live mix beside the red record button.
             </p>
             <button
               className="primary"
@@ -533,12 +547,13 @@ function App() {
       )}
       {s.cell && (
         <>
-          <div className="shield" onPointerDown={() => dialog('')} />
+          <div className="shield" onClick={() => dialog('')} />
           <StepEditor />
         </>
       )}
       {s.routing && <Routing />}
-      {s.dialog && <Dialog key={s.dialog} phone={!!layout} />}
+      {s.dialog === 'record' ? <RecordModes /> : s.dialog && <Dialog key={s.dialog} phone={!!layout} />}
+      {s.take && <TakeReview />}
       {s.message && <div className="toast">{s.message}</div>}
     </main>
   )
@@ -552,6 +567,7 @@ if (touch) {
   window.addEventListener('touchend', resume, { passive: true })
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
+      s.capture?.stop?.()
       if (s.playing) play()
       panic()
       if (audio.ready) audio.syncSession()
@@ -561,9 +577,10 @@ if (touch) {
   window.addEventListener('pointerdown', () => void audio.wake(), { once: true })
 }
 window.addEventListener('keydown', (e) => {
+  if (s.take) return
   const key = e.key.toLowerCase()
   if (key === 'escape') {
-    if (s.writer && !s.dialog && !s.cell) finishWriting()
+    if (s.writer && !s.dialog && !s.cell && !s.routing) finishWriting()
     s.focus = false
     dialog('')
     panic()
@@ -584,7 +601,12 @@ window.addEventListener('keydown', (e) => {
   }
   if (key === ' ') e.preventDefault()
   if (e.repeat) return
-  if (s.writer && !s.cell && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement)) {
+  if (
+    s.writer &&
+    !s.audition &&
+    !s.cell &&
+    !(e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement)
+  ) {
     if (key === 'arrowleft' || key === 'arrowright' || key === 'delete' || key === 'backspace') {
       e.preventDefault()
       writerAction(key === 'arrowleft' ? 'back' : key === 'arrowright' ? 'skip' : 'delete')

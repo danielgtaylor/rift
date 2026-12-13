@@ -4,7 +4,7 @@ import { state as s, activePattern, notify } from './store.ts'
 import { colors, patterns } from './model.ts'
 import { Grid } from './Grid.tsx'
 import { Source, Modulators, Effects, SampleTrim } from './Panels.tsx'
-import { Keyboard, InstrumentPicker, OctaveControls } from './Keyboard.tsx'
+import { Keyboard, WriteMode, InstrumentPicker, OctaveControls } from './Keyboard.tsx'
 
 function switchPage(page: typeof s.page) {
   s.focus = false
@@ -76,7 +76,7 @@ export function PhoneStudio({ wide }: { wide: boolean }) {
           controls={
             <div className="phone-strip">
               <InstrumentPicker />
-              <PatternMonitor onOpen={() => setExpanded(false)} />
+              {s.writer ? <WriteMode /> : <PatternMonitor onOpen={() => setExpanded(false)} />}
               <div className="phone-octave">
                 <OctaveControls />
               </div>

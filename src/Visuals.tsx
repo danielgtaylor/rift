@@ -5,7 +5,7 @@ import { Piano } from 'lucide-react'
 import { useEffect, useRef, useState, type PointerEvent as PE } from 'react'
 import { Maximize2, Minimize2, Layers, Activity, ChevronLeft, ChevronRight } from 'lucide-react'
 import { audio } from './audio.ts'
-import { clamp, shapes, filterTypes, guitarWave, type Osc } from './model.ts'
+import { clamp, shapes, filterTypes, guitarWave, type Osc, type Patch } from './model.ts'
 import { wave } from './sound.ts'
 import { state as s, currentPart, mark, changed, edit, notify } from './store.ts'
 import { drag, MenuSelect } from './controls.tsx'
@@ -183,7 +183,13 @@ export function Table() {
         <button onClick={() => cycle(-1)} title="Previous wavetable">
           <ChevronLeft />
         </button>
-        <MenuSelect label="Wavetable" list={shapes} index={osc.wave} select={(i) => edit(() => (osc.wave = i))} />
+        <MenuSelect
+          label="Wavetable"
+          caption="Wave"
+          list={shapes}
+          index={osc.wave}
+          select={(i) => edit(() => (osc.wave = i))}
+        />
         <button onClick={() => cycle(1)} title="Next wavetable">
           <ChevronRight />
         </button>
@@ -191,7 +197,8 @@ export function Table() {
         <div className="instrument">
           <Piano />
           <MenuSelect
-            label="Instrument patch"
+            label={s.part ? 'Bass sound' : 'Lead sound'}
+            caption={s.part ? 'Bass sound' : 'Lead sound'}
             list={patchNames.includes(patch.name) ? patchNames : [...patchNames, patch.name]}
             index={patchNames.includes(patch.name) ? patchNames.indexOf(patch.name) : patchNames.length}
             select={(i) => {
@@ -227,6 +234,13 @@ export function Table() {
       </div>
     </div>
   )
+}
+
+function envelopeHandles(e: Patch['env'], w: number) {
+  const attack = (0.06 + 0.3 * Math.sqrt(e.attack / 2)) * w
+  const decay = attack + (0.06 + 0.23 * Math.sqrt(e.decay / 3)) * w
+  const release = w * (0.96 - 0.28 * Math.sqrt(e.release / 4))
+  return [attack, decay, release]
 }
 
 export function ModGraph() {
@@ -290,9 +304,7 @@ export function ModGraph() {
         c.fillRect((w * Math.log(hz / 30)) / Math.log(600), top, 1, height)
       }
     } else if (tab === 1) {
-      const a = (0.06 + 0.3 * Math.sqrt(e.attack / 2)) * w
-      const d = a + (0.06 + 0.23 * Math.sqrt(e.decay / 3)) * w
-      const r = w * (0.96 - 0.28 * Math.sqrt(e.release / 4))
+      const [a, d, r] = envelopeHandles(e, w)
       for (let i = 0; i <= w; i++) {
         const value =
           i < a
@@ -356,7 +368,18 @@ export function ModGraph() {
     c.strokeStyle = color
     c.lineWidth = 2
     c.stroke(p)
-    const markers = tab === 1 && envPoints.length ? envPoints : [coords[clamp(node, 0, coords.length - 1)]]
+    if (tab === 1) {
+      envelopeHandles(e, w).forEach((x, i) => {
+        c.beginPath()
+        c.arc(x, bottom - height * 0.9 * (i === 0 ? 1 : e.sustain), 5, 0, 2 * Math.PI)
+        c.fillStyle = '#231b39'
+        c.fill()
+        c.strokeStyle = '#efdcff'
+        c.lineWidth = 2
+        c.stroke()
+      })
+    }
+    const markers = tab === 1 ? envPoints : [coords[clamp(node, 0, coords.length - 1)]]
     for (const [x, y] of markers) {
       if (tab === 1 && envPoints.length) {
         c.fillStyle = color + '55'
@@ -378,6 +401,29 @@ export function ModGraph() {
   })
   const start = (ev: PE) => {
     const rect = ev.currentTarget.getBoundingClientRect()
+    if (tab === 1) {
+      const [a, d, r] = envelopeHandles(e, rect.width)
+      const x = ev.clientX - rect.left
+      const handle = x < (a + d) / 2 ? 'attack' : x < (d + r) / 2 ? 'decay' : 'release'
+      const sustain = e.sustain
+      let started = false
+      drag(ev, (dx, dy) => {
+        if (!started) {
+          mark()
+          started = true
+        }
+        const ratio = (pixels: number, base: number, span: number) =>
+          clamp((pixels / rect.width - base) / span) ** 2
+        if (handle === 'attack') e.attack = Math.max(0.001, 2 * ratio(a + dx, 0.06, 0.3))
+        else if (handle === 'release') e.release = Math.max(0.01, 4 * ratio(r + dx, 0.96, -0.28))
+        else {
+          e.decay = Math.max(0.01, 3 * ratio(d - a + dx, 0.06, 0.23))
+          e.sustain = clamp(sustain - dy / (0.9 * Math.max(1, rect.height - 59)))
+        }
+        changed()
+      })
+      return
+    }
     mark()
     const adjust = (x: number, y: number) => {
       const nx = clamp((x - rect.left) / rect.width),
@@ -388,10 +434,6 @@ export function ModGraph() {
           (ny - (f.type === 2 ? 0.14 : f.type === 4 ? 0 : f.type === 1 ? 0.568 : f.type === 3 ? 0.64 : 0.5)) /
             0.44,
         )
-      }
-      if (tab === 1) {
-        e.decay = 0.01 + nx ** 2 * 2.99
-        e.sustain = ny
       }
       if (tab >= 2 && l.shape === 5) {
         const step = Math.min(l.steps.length - 1, Math.floor(nx * l.steps.length))
@@ -412,7 +454,10 @@ export function ModGraph() {
         onPointerDown={start}
         title={
           tab < 2
-            ? ['Drag to set cutoff and resonance', 'Drag to set decay and sustain'][tab]
+            ? [
+                'Drag to set cutoff and resonance',
+                'Drag the peak for attack, middle for decay and sustain, tail for release',
+              ][tab]
             : l.shape === 5
               ? 'Paint the eight step values'
               : 'Drag to set phase and depth'
@@ -427,7 +472,7 @@ export function ModGraph() {
             select={(i) => edit(() => (f.type = i))}
           />
         ) : tab === 1 ? (
-          <span>Amplitude envelope</span>
+          <span>Envelope · Drag the handles</span>
         ) : (
           <>
             <MenuSelect

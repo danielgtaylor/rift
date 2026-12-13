@@ -11,7 +11,6 @@ import {
   GripVertical,
   ChevronRight,
   Mic,
-  Square,
   Repeat2,
   Scissors,
   Piano,
@@ -39,7 +38,7 @@ import {
   cropSample,
   setSample,
   importClip,
-  toast,
+  startTake,
 } from './store.ts'
 import {
   colors,
@@ -189,58 +188,6 @@ function SampleGraph() {
   )
 }
 const pctExact = (n: number) => n * 100 + '%'
-let recorder: MediaRecorder | undefined
-let recordingSource = ''
-let requestingInput = false
-async function sample(source: string) {
-  if (requestingInput) return
-  if (recorder) {
-    if (recorder.state === 'recording') recorder.stop()
-    return
-  }
-  const slot = s.slot
-  let stream: MediaStream | undefined, dest: MediaStreamAudioDestinationNode | undefined
-  const release = () => {
-    stream?.getTracks().forEach((track) => track.stop())
-    if (dest) audio.analyser?.disconnect(dest)
-    if (source === 'Mic') audio.setMicrophone(false)
-    recorder = undefined
-  }
-  requestingInput = true
-  try {
-    if (source === 'Mic') audio.setMicrophone(true)
-    await audio.wake()
-    if (source === 'Mic')
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: false, autoGainControl: false, noiseSuppression: false },
-      })
-    else {
-      dest = audio.context!.createMediaStreamDestination()
-      audio.analyser!.connect(dest)
-      stream = dest.stream
-    }
-    const r = (recorder = new MediaRecorder(stream))
-    const chunks: Blob[] = []
-    r.ondataavailable = (e) => chunks.push(e.data)
-    r.onstop = () => {
-      release()
-      void importClip(slot, new Blob(chunks, { type: r.mimeType }), source + ' take')
-      recordingSource = ''
-      notify()
-    }
-    r.start()
-    recordingSource = source
-    notify()
-    setTimeout(() => {
-      if (r.state === 'recording') r.stop()
-    }, 59000)
-  } catch {
-    release()
-    toast('Recording unavailable. Check audio permissions.')
-  } finally {
-    requestingInput = false
-  }
-}
 export function clipDrop(file: File, slot: number) {
   void importClip(slot, file, file.name.replace(/\.[^.]+$/, ''))
 }
@@ -274,23 +221,20 @@ function Sampler() {
             e.target.value = ''
           }}
         />
-        {recordingSource ? (
-          <button className="rec-active" onClick={() => sample('')}>
-            <Square />
-            Stop {recordingSource}
-          </button>
-        ) : (
-          <>
-            <button title="Record from microphone" onClick={() => sample('Mic')}>
-              <Mic />
-              Mic
-            </button>
-            <button title="Record Rift's output into this pad" onClick={() => sample('Resample')}>
-              <Radio />
-              Resample
-            </button>
-          </>
-        )}
+        <button
+          title={'Record microphone to ' + t.name}
+          disabled={!!s.capture || s.recording}
+          onClick={() => startTake('Mic')}
+        >
+          <Mic /> Mic
+        </button>
+        <button
+          title={'Resample the mix to ' + t.name}
+          disabled={!!s.capture || s.recording}
+          onClick={() => startTake('Resample')}
+        >
+          <Radio /> Resample
+        </button>
       </div>
       <SampleControls />
       <div className="sample-pads">
@@ -443,7 +387,7 @@ export function Source({ phone = false }: { phone?: boolean }) {
           onClick={() => selectTrack(s.slot)}
         >
           <Grid2X2 />
-          Sampler{recordingSource && <i className="rec-dot" />}
+          Sampler{s.capture && s.capture.source !== 'Live mix' && <i className="rec-dot" />}
         </button>
         <div className="spacer" />
         {!s.sampleSelected ? (
@@ -621,6 +565,11 @@ const effects = [
 export function Effects() {
   const song = s.song
   const [detail, show] = useState(-1)
+  const mix = (index: number, n: number) => {
+    const effect = song.fx[index]
+    effect.mix = n
+    if (n > 0) effect.on = true
+  }
   const { a, b, color } = effects[detail] || effects[0],
     fx = song.fx[detail]
   return (
@@ -628,7 +577,7 @@ export function Effects() {
       <header>
         <h2>
           <SlidersHorizontal />
-          Effects
+          Effects {song.bypass && <small className="bypass-tag">Bypassed</small>}
         </h2>
         <div className="spacer" />
         {fx ? (
@@ -644,7 +593,10 @@ export function Effects() {
           <div className="fxdetail" style={tint(color)}>
             <div>
               <Toggle label={fxNames[detail]} on={fx.on} flip={() => (fx.on = !fx.on)} />
-              <h2>{fxNames[detail]}</h2>
+              <h2>
+                {fxNames[detail]}
+                {!fx.on && <small className="bypass-tag">Off</small>}
+              </h2>
             </div>
             <div className="knobs">
               {detail === 2 || detail === 4 ? (
@@ -668,7 +620,7 @@ export function Effects() {
                 value={fx.b}
                 set={(n) => (fx.b = n)}
               />
-              <Knob slot={effectSlots[detail]} label="Mix" value={fx.mix} set={(n) => (fx.mix = n)} />
+              <Knob slot={effectSlots[detail]} label="Mix" value={fx.mix} set={(n) => mix(detail, n)} />
             </div>
             <button className="soft" onClick={() => show(-1)}>
               All effects
@@ -715,10 +667,7 @@ export function Effects() {
                   slot={effectSlots[idx]}
                   label={name + ' mix'}
                   value={fx.mix}
-                  set={(n) => {
-                    fx.mix = n
-                    fx.on = true
-                  }}
+                  set={(n) => mix(idx, n)}
                   reset={0.25}
                 />
                 <b>{pct(fx.mix)}</b>

@@ -13,8 +13,19 @@ import {
   selectTrack,
   firstKey,
   keyOctave,
+  toggleAudition,
 } from './store.ts'
-import { noteName, pianoKeys, punchNames, clamp, colors, sampleRoot, synthCount, playsNotes } from './model.ts'
+import {
+  patterns,
+  noteName,
+  pianoKeys,
+  punchNames,
+  clamp,
+  colors,
+  sampleRoot,
+  synthCount,
+  playsNotes,
+} from './model.ts'
 import { tint, drag } from './controls.tsx'
 
 const icons = [
@@ -102,11 +113,35 @@ export function OctaveControls() {
   )
 }
 
+export function WriteMode() {
+  if (!s.writer) return null
+  const { pattern, column } = s.writer
+  const position = patterns[pattern] + String(column + 1).padStart(2, '0')
+  return (
+    <div className="write-mode" role="group" aria-label="Keyboard mode" style={tint(colors[selectedTrack()])}>
+      <button
+        aria-pressed={!s.audition}
+        title={'Write to ' + s.song.tracks[selectedTrack()].name + ' ' + position}
+        onClick={() => s.audition && toggleAudition()}
+      >
+        Write <span>{position}</span>
+      </button>
+      <button
+        aria-pressed={s.audition}
+        title="Play without writing steps"
+        onClick={() => !s.audition && toggleAudition()}
+      >
+        Jam
+      </button>
+    </div>
+  )
+}
+
 export function Keyboard({ octaves = touch ? 2 : 3, controls }: { octaves?: number; controls?: ReactNode }) {
   const offset = firstKey(octaves),
     track = selectedTrack(),
     active = [...s.keys.values()].filter((key) => key.track === track)
-  const step = s.writer && s.song.patterns[s.writer.pattern][track][s.writer.column]
+  const step = !s.audition && s.writer && s.song.patterns[s.writer.pattern][track][s.writer.column]
   const instrument = s.song.tracks[track]
   const pitched = playsNotes(instrument)
   const pitches = step && playsNotes(instrument, step) ? step.notes : []
@@ -200,6 +235,7 @@ export function Keyboard({ octaves = touch ? 2 : 3, controls }: { octaves?: numb
         {!controls && (
           <div className="octave">
             <InstrumentPicker />
+            <WriteMode />
             <div>
               <OctaveControls />
             </div>

@@ -618,7 +618,6 @@ main.phone {
 .phone .shortcut kbd {
   white-space: nowrap;
 }
-.phone .routing,
 .phone .step-edit {
   left: 50% !important;
   top: 50% !important;

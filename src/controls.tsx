@@ -1,6 +1,6 @@
 import { X } from 'lucide-react'
 import { ModRings, destination, connect, targetLabel } from './Routing.tsx'
-import { useRef, type ReactNode, type CSSProperties, type PointerEvent as PE } from 'react'
+import { useLayoutEffect, useRef, type ReactNode, type CSSProperties, type PointerEvent as PE } from 'react'
 import { ChevronDown, Power } from 'lucide-react'
 import { clamp, pct } from './model.ts'
 import { destinations, lfoColors, type Lfo } from './modulation.ts'
@@ -20,6 +20,7 @@ interface Param {
   reset?: number
   color?: string
   title?: string
+  content?: boolean
 }
 export function drag(e: PE, move: (x: number, y: number, ev: PointerEvent) => void, end?: () => void) {
   e.preventDefault()
@@ -105,7 +106,18 @@ export function Knob(p: Param) {
     </div>
   )
 }
-export function Slider({ slot, label, value, set, min = 0, max = 1, step = 0.001, reset = 0.5, title }: Param) {
+export function Slider({
+  slot,
+  label,
+  value,
+  set,
+  min = 0,
+  max = 1,
+  step = 0.001,
+  reset = 0.5,
+  title,
+  content = true,
+}: Param) {
   return (
     <input
       {...destination(slot)}
@@ -123,9 +135,13 @@ export function Slider({ slot, label, value, set, min = 0, max = 1, step = 0.001
       }}
       onChange={(e) => {
         set(+e.target.value)
-        changed()
+        changed(content)
       }}
-      onDoubleClick={() => edit(() => set(reset))}
+      onDoubleClick={() => {
+        mark()
+        set(reset)
+        changed(content)
+      }}
     />
   )
 }
@@ -148,16 +164,21 @@ export function MenuSelect({
   index,
   select,
   children,
+  caption,
 }: {
   label: string
   list: string[]
   index: number
   select: (n: number) => void
   children?: ReactNode
+  caption?: string
 }) {
   return (
     <div className="select" title={label}>
-      <span>{children || list[index]}</span>
+      <span>
+        {caption && <small>{caption}</small>}
+        {children || list[index]}
+      </span>
       <ChevronDown />
       <select aria-label={label} value={index} onChange={(e) => select(+e.target.value)}>
         {list.map((t, i) => (
@@ -173,6 +194,28 @@ export function MenuSelect({
 export function Routing() {
   const { x, y, index, slot } = s.routing!
   const lfos = currentPart().lfos
+  const panel = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    // Keep the routing controls above the keys, or beside them in landscape.
+    const place = () => {
+      const el = panel.current!
+      const editor = document.querySelector('.phone-module')?.getBoundingClientRect()
+      const keyboard = document.querySelector('.keyboard')!.getBoundingClientRect()
+      const bottom = (editor?.bottom ?? keyboard.top) - 8
+      const top = editor?.top ?? 10
+      el.style.width = Math.min(340, (editor?.width ?? window.innerWidth) - 12) + 'px'
+      el.style.maxHeight = Math.min(300, bottom - top) + 'px'
+      el.style.left =
+        (editor
+          ? editor.left + (editor.width - el.offsetWidth) / 2
+          : clamp(x - 152, 10, window.innerWidth - 352)) + 'px'
+      el.style.top =
+        (editor ? top + (bottom - top - el.offsetHeight) / 2 : clamp(y + 9, top, bottom - el.offsetHeight)) + 'px'
+    }
+    place()
+    window.addEventListener('resize', place)
+    return () => window.removeEventListener('resize', place)
+  }, [x, y, lfos[index].routes.length])
   const close = () => {
     s.routing = null
     notify()
@@ -211,16 +254,8 @@ export function Routing() {
   }
   return (
     <>
-      <div className="shield" onPointerDown={close} />
-      <div
-        className="popover routing"
-        role="dialog"
-        style={{
-          ...tint(lfoColors[index]),
-          left: clamp(x - 152, 10, window.innerWidth - 352),
-          top: clamp(y + 9, 12, window.innerHeight - 316),
-        }}
-      >
+      <div className="shield" onClick={close} />
+      <div className="popover routing" role="dialog" ref={panel} style={tint(lfoColors[index])}>
         <div>
           <h3>
             {s.song.tracks[s.part].name} ·{' '}

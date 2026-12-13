@@ -2,6 +2,7 @@ import { phoneLayout, touch } from './layout.ts'
 import { isClip } from './drums.ts'
 import { useSyncExternalStore } from 'react'
 import { audio, sampleData, samples, rate } from './audio.ts'
+import { Capture, type Source, type Take } from './capture.ts'
 import { StepEntry, holdSource } from './step-entry.ts'
 import {
   preset,
@@ -46,6 +47,12 @@ export const state = {
   mask: 0,
   pattern: 0,
   recording: false,
+  recordMode: 'Notes' as 'Notes' | 'Live mix',
+  capture: null as Capture | null,
+  take: null as (Take & { session: Capture }) | null,
+  dirty: false,
+  draft: '',
+  audition: false,
   metro: false,
   octave: 3,
   keys: new Map<string, { note: number; down: number; track: number }>(),
@@ -63,8 +70,8 @@ export const state = {
   mod: 0,
   message: '',
   loaded: false,
-  dialog: '' as '' | 'library' | 'save' | 'help' | 'export',
-  cell: null as null | { row: number; col: number; x: number; y: number },
+  dialog: '' as '' | 'library' | 'save' | 'help' | 'export' | 'record',
+  cell: null as null | { row: number; col: number; pattern: number; x: number; y: number },
   library: [] as string[],
   midi: '',
   exporting: false,
@@ -90,6 +97,7 @@ audio.onStep = (step, pattern, mask) => {
 }
 
 interface Saved {
+  dirty?: boolean
   song: Song
   clips: Record<number, Float32Array>
 }
@@ -113,8 +121,12 @@ function snapshot(): Saved {
   s.song.tracks.forEach((t) => {
     if (isClip(t.sample)) clips[t.sample] = samples[t.sample]
   })
-  return { song: structuredClone(s.song), clips }
+  return { song: structuredClone(s.song), clips, dirty: s.dirty }
 }
+// Named projects always have string keys. Reserve one numeric key for the
+// unsaved loop left behind, separate from the active autosave at ''.
+const draftKey = 1
+let sessionDraft: Saved | undefined
 let autosave = 0
 function persist() {
   if (!s.loaded) return
@@ -128,6 +140,8 @@ export async function init() {
   try {
     const saved: Saved = await db((x) => x.get(''))
     if (saved) restore(saved)
+    const last: Saved | undefined = await db((x) => x.get(draftKey))
+    s.draft = last?.song.name ?? ''
     await refresh()
   } catch {
     toast('Local storage unavailable')
@@ -137,13 +151,19 @@ export async function init() {
   notify()
 }
 async function refresh() {
-  s.library = (await db((x) => x.getAllKeys())).map(String).filter(Boolean)
+  s.library = (await db((x) => x.getAllKeys())).filter(
+    (key): key is string => typeof key === 'string' && key !== '',
+  )
   notify()
 }
 export async function save(name: string) {
-  s.song.name = name.trim()
+  const saved = snapshot()
+  saved.song.name = name.trim()
+  saved.dirty = false
   try {
-    await db((x) => x.put(snapshot(), s.song.name))
+    await db((x) => x.put(saved, saved.song.name))
+    s.song.name = saved.song.name
+    s.dirty = false
     await refresh()
     s.dialog = ''
     toast('Saved “' + s.song.name + '”')
@@ -156,23 +176,39 @@ export async function remove(name: string) {
   await db((x) => x.delete(name))
   await refresh()
 }
-export async function load(name: string | number) {
-  const saved: Saved = typeof name === 'number' ? { song: preset(name), clips: {} } : await db((x) => x.get(name))
-  if (!saved) return
+export async function load(name: string | number | null) {
+  if (s.capture || s.take) return toast('Finish your take before switching projects')
+  const saved: Saved | undefined =
+    typeof name === 'number'
+      ? { song: preset(name), clips: {}, dirty: false }
+      : name === null && sessionDraft
+        ? sessionDraft
+        : await db<Saved>((x) => x.get(name ?? draftKey)).catch(() => undefined)
+  if (!saved) return toast('Could not open this project')
+  endPass()
+  // Browsing further demos must never evict the work left behind.
+  if (s.dirty) {
+    const previous = snapshot()
+    s.draft = previous.song.name
+    sessionDraft = previous
+    void db((x) => x.put(previous, draftKey)).catch(() => {
+      toast('Draft kept in memory only. Check storage before quitting.')
+    })
+  }
   mark()
   saved.song.volume = s.song.volume
   s.writer = null
   restore(saved)
   fitPhoneKeys()
-  s.recording = false
   if (s.playing) audio.send('start')
   s.dialog = ''
   s.osc = 0
   s.sampleSelected = false
   s.modTab = 0
-  changed()
+  changed(false)
 }
 function restore(data: Saved) {
+  s.dirty = data.dirty ?? true
   s.song = upgradeSong(structuredClone(data.song))
   if (!playsNotes(s.song.tracks[selectedTrack()])) s.writer = null
   for (const [i, buffer] of Object.entries(data.clips)) {
@@ -196,11 +232,13 @@ export function mark() {
   future.length = 0
 }
 export function undo(redo = false) {
+  if (s.capture && s.capture.source !== 'Live mix') return toast('Finish the sample take before undoing')
   const data = (redo ? future : past).pop()
   if (!data) {
     toast(redo ? 'Nothing to redo' : 'Nothing to undo')
     return
   }
+  if (s.recording) record()
   ;(redo ? past : future).push(historyItem())
   restore(data)
   if (s.writer) {
@@ -209,9 +247,10 @@ export function undo(redo = false) {
       cursor?.track === selectedTrack() && cursor.pattern === s.writer.pattern ? cursor.column : undefined,
     )
   }
-  changed()
+  changed(false)
 }
-export function changed() {
+export function changed(content = true) {
+  if (content) s.dirty = true
   audio.sync(s.song)
   persist()
   notify()
@@ -223,29 +262,97 @@ export function edit(action: () => void) {
 }
 export function play() {
   s.playing = !s.playing
+  if (s.playing && s.writer) {
+    s.writer.move()
+    s.audition = true
+  }
   s.mask = 0
   if (s.step === -1) s.pattern = s.song.pattern
   if (!s.playing) {
-    s.recording = false
-    recordingNotes.clear()
+    endPass()
   }
   audio.send(!s.playing ? 'pause' : s.step < 0 ? 'start' : 'resume')
   notify()
 }
 export function stop() {
   s.playing = false
-  s.recording = false
+  endPass()
   s.step = -1
   s.mask = 0
   s.pattern = s.song.pattern
   panic()
   audio.send('stop')
 }
+let recordedPass = false
+const writingBlocked = 'Stop recording notes to write individual steps'
+function endPass() {
+  // Close notes still held at the punch-out point.
+  for (const [id, step] of recordingNotes) {
+    const key = s.keys.get(id)
+    if (key) step.gate = recordedLength(key.down)
+  }
+  if (recordingNotes.size) changed()
+  s.recording = false
+  recordedPass = false
+  recordingNotes.clear()
+  if (s.message === writingBlocked) s.message = ''
+}
 export function record() {
+  if (s.capture) {
+    s.capture.stop?.()
+    notify()
+    return
+  }
+  if (s.take) return
+  if (s.recordMode === 'Live mix') return startTake('Live mix')
   s.writer = null
-  s.recording = !s.recording
-  if (s.recording && !s.playing) play()
-  if (s.recording) toast('Recording notes and pads into the grid')
+  if (s.recording) endPass()
+  else {
+    s.recording = true
+    if (!s.playing) play()
+  }
+  notify()
+}
+export function startTake(source: Source) {
+  if (s.capture || s.take || s.recording) return
+  s.writer = null
+  const session = new Capture(source, s.slot, source === 'Live mix' ? s.song.name : s.song.tracks[s.slot].name)
+  s.capture = session
+  notify()
+  void session
+    .start((result) => {
+      s.capture = null
+      if (result instanceof Error) return toast(result.message)
+      if (s.playing) play()
+      panic()
+      s.dialog = ''
+      s.cell = null
+      s.routing = null
+      s.focus = false
+      s.take = { ...result, session }
+      notify()
+    })
+    .then(notify)
+}
+export function keepTake(clear: boolean) {
+  if (!s.take?.buffer) return
+  const {
+    buffer,
+    session: { slot, source },
+  } = s.take
+  s.take = null
+  edit(() => {
+    replaceClip(slot, buffer, source + ' take')
+    if (clear) for (const rows of s.song.patterns) rows[slot].fill(null)
+  })
+  selectTrack(slot)
+  if (touch) s.page = 'Sound'
+  toast('Take added to pad ' + (slot - synthCount + 1) + ' · Undo to restore')
+}
+export function toggleAudition() {
+  if (!s.writer) return
+  s.writer.move()
+  s.audition = !s.audition
   notify()
 }
 export function panic() {
@@ -260,8 +367,9 @@ export function panic() {
 }
 const recordingNotes = new Map<string, Step>()
 export function beginWriting(track: number, pattern: number, column: number) {
+  if (s.recording) return toast(writingBlocked)
   selectTrack(track)
-  s.recording = false
+  s.audition = false
   recordingNotes.clear()
   s.writer = new StepEntry(pattern)
   s.writer.move(column)
@@ -310,7 +418,8 @@ export function writerAction(action: 'back' | 'skip' | 'hold' | 'delete') {
   notify()
 }
 function capture(row: number, note: number, velocity: number, id?: string) {
-  if (s.writer && id && !s.dialog && !s.cell) {
+  if (s.routing || s.take || s.dialog || s.cell) return
+  if (s.writer && !s.audition && id) {
     const { pattern, column } = s.writer
     const steps = s.song.patterns[pattern][row]
     // A chord should take a single undo, no matter how many fingers are down.
@@ -323,18 +432,23 @@ function capture(row: number, note: number, velocity: number, id?: string) {
   const pattern = s.song.chain ? s.pattern : s.song.pattern
   const steps = s.song.patterns[pattern][row],
     i = Math.max(0, s.step)
-  edit(() => {
-    const chord = steps[i]
-    // Only combine keys recorded into this same cell, never an existing drum hit.
-    if (id && chord && [...recordingNotes.values()].includes(chord)) {
-      if (!chord.notes.includes(note) && chord.notes.length < 6) chord.notes.push(note)
-    } else {
-      steps[i] = makeStep(note, velocity)
-    }
-    if (id) recordingNotes.set(id, steps[i]!)
-  })
+  // A pass is one gesture, even if it spans several bars.
+  if (!recordedPass) {
+    mark()
+    recordedPass = true
+  }
+  const chord = steps[i]
+  // Only combine keys recorded into this same cell, never an existing drum hit.
+  if (id && chord && [...recordingNotes.values()].includes(chord)) {
+    if (!chord.notes.includes(note) && chord.notes.length < 6) chord.notes.push(note)
+  } else {
+    steps[i] = makeStep(note, velocity)
+  }
+  if (id) recordingNotes.set(id, steps[i]!)
+  changed()
 }
 export function noteOn(note: number, id: string, velocity = 0.84) {
+  if (s.take) return
   if (s.keys.has(id)) noteOff(id)
   const track = selectedTrack()
   s.keys.set(id, { note, down: performance.now(), track })
@@ -343,13 +457,16 @@ export function noteOn(note: number, id: string, velocity = 0.84) {
   capture(track, note, velocity, id)
   notify()
 }
+function recordedLength(down: number) {
+  return clamp(((performance.now() - down) * s.song.bpm) / 15000, 0.0625, 16)
+}
 export function noteOff(id: string) {
   const key = s.keys.get(id)
   if (!key) return
   const duration = (performance.now() - key.down) / 1000
   const step = recordingNotes.get(id)
   if (step && s.recording) {
-    step.gate = clamp((duration * s.song.bpm) / 15, 0.0625, 16)
+    step.gate = recordedLength(key.down)
     changed()
   }
   recordingNotes.delete(id)
@@ -375,7 +492,15 @@ export function punch(index: number) {
   audio.send('punch', { index })
   notify()
 }
+function reserved(slot: number) {
+  if (s.take || (s.capture && s.capture.source !== 'Live mix' && s.capture.slot === slot)) {
+    toast('Finish recording before replacing this pad')
+    return true
+  }
+  return false
+}
 export function setSample(slot: number, sample: number, name?: string) {
+  if (reserved(slot)) return
   edit(() => {
     const t = s.song.tracks[slot]
     s.song.tracks[slot] = {
@@ -404,6 +529,7 @@ function installClip(slot: number, buffer: Float32Array) {
   Object.assign(s.song.tracks[slot], { sample: id, trim: 0, end: 1 })
 }
 export function cropSample() {
+  if (reserved(s.slot)) return
   const t = s.song.tracks[s.slot]
   if (t.trim === 0 && t.end === 1) return
   const source = sampleData(t.sample)
@@ -412,14 +538,18 @@ export function cropSample() {
   edit(() => installClip(s.slot, clip))
   toast('Cropped to ' + seconds(clip.length / rate) + ' · Undo to restore')
 }
+function replaceClip(slot: number, buffer: Float32Array, name: string) {
+  installClip(slot, buffer)
+  Object.assign(s.song.tracks[slot], { name: name.slice(0, 20), tune: 0, reverse: false })
+}
 export async function importClip(slot: number, file: Blob, name: string) {
+  if (reserved(slot)) return
+  const song = s.song
   try {
     const buffer = await audio.decode(file)
     if (buffer.length < 100) throw Error('Clip too short')
-    edit(() => {
-      installClip(slot, buffer)
-      Object.assign(s.song.tracks[slot], { name: name.slice(0, 20), tune: 0, reverse: false })
-    })
+    if (song !== s.song || reserved(slot)) return
+    edit(() => replaceClip(slot, buffer, name))
     selectTrack(slot)
     hit(slot)
   } catch (e) {

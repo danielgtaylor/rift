@@ -1,0 +1,447 @@
+/* Scope is part of the control, even before the menu opens. */
+.topbar .library button:nth-child(2) {
+  gap: 0.46em;
+  height: 100%;
+}
+.library button > span,
+.surface .select span {
+  text-align: left;
+  line-height: 1.15;
+}
+.library button small,
+.surface .select small {
+  display: block;
+  font: 650 clamp(9px, 0.65vw, 11px)/1.15 Inter;
+  color: #a3adbf;
+  letter-spacing: 0.02em;
+  margin-bottom: 1px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.surface .instrument small {
+  color: inherit;
+  opacity: 0.82;
+}
+.surface .select {
+  height: auto;
+  min-height: 2.3em;
+}
+.unsaved {
+  width: 6px;
+  height: 6px;
+  background: #ffc27d;
+  border-radius: 50%;
+  flex: none;
+}
+.library-dialog .draft {
+  color: var(--aqua);
+  width: 100%;
+  height: auto;
+  min-height: 40px;
+  padding: 8px;
+  overflow-wrap: anywhere;
+}
+.library-dialog h3 {
+  margin-top: 14px;
+}
+.phone .library .scope {
+  height: 10px;
+  bottom: -4px;
+}
+.phone .library button:nth-child(2) {
+  padding-bottom: 4px;
+  font-size: 14px;
+}
+.phone .library button small {
+  font-size: 9px;
+  letter-spacing: 0;
+}
+.phone .topbar .brand {
+  display: none;
+}
+.bypass-tag {
+  color: #ffbb88;
+  font: 600 0.74em Inter;
+}
+
+/* A single split record control becomes the stop target for any active recording. */
+.record-control {
+  display: flex;
+}
+.topbar .transport .record-control .rec {
+  border-radius: 9px 0 0 9px;
+}
+.topbar .transport .record-mode,
+.topbar .transport .stop-take {
+  width: auto;
+  white-space: nowrap;
+  padding: 0 0.74em;
+  gap: 0.42em;
+  font-size: 0.92em;
+  font-weight: 620;
+  border-radius: 0 9px 9px 0;
+  border-left: 0;
+}
+.transport .record-mode svg {
+  fill: none;
+}
+.topbar .transport .stop-take {
+  border-radius: 9px;
+  max-width: 17em;
+}
+.transport .stop-take span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.transport .stop-take b {
+  font-variant-numeric: tabular-nums;
+}
+.phone .transport .record-mode,
+.phone .transport .stop-take {
+  font-size: 12px;
+  padding: 0 6px;
+  gap: 4px;
+}
+.phone .transport .stop-take {
+  max-width: 42vw;
+}
+main.phone:has(.stop-take b) .library {
+  display: none;
+}
+main.phone:has(.stop-take b) .transport {
+  flex: 1;
+  justify-content: center;
+}
+.phone.wide .transport .stop-take {
+  max-width: 25vw;
+}
+.dialog.modes > button,
+.groove > button {
+  display: flex;
+  width: 100%;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid #394150;
+  background: #242a35;
+  margin-bottom: 7px;
+  text-align: left;
+  align-items: flex-start;
+  flex-direction: column;
+}
+.dialog.modes b {
+  display: flex;
+  gap: 0.5em;
+}
+.dialog.modes span {
+  line-height: 1.4;
+  color: #c4ccdb;
+}
+.dialog.modes small {
+  color: #b4c0d4;
+  display: block;
+  margin-top: 16px;
+}
+.dialog.modes > button[aria-pressed='true'],
+.groove > button:first-of-type {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, #181b24);
+}
+.take audio {
+  width: 100%;
+  margin-bottom: 12px;
+  height: 44px;
+}
+.take .seg {
+  display: flex;
+  padding: 3px;
+}
+.take .seg button {
+  flex: 1;
+  min-height: 36px;
+}
+.take-actions {
+  display: flex;
+  margin-top: 18px;
+  gap: 12px;
+  justify-content: flex-end;
+}
+.take .take-actions button {
+  width: auto;
+  padding: 0 18px;
+  margin: 0;
+  min-height: 40px;
+}
+
+/* Pattern operations are pinned to the bar that was visible when opened. */
+.copy-label {
+  white-space: nowrap;
+  color: var(--aqua);
+  font-size: 0.92em;
+}
+.sequencer .icon.vary {
+  width: auto;
+  gap: 5px;
+  padding: 0 0.55em;
+  background: #2b3040;
+  color: #d0d5ff;
+}
+.groove {
+  right: calc(var(--pad) * 1.6);
+  top: 46%;
+  transform: translateY(-50%);
+  width: 262px;
+  max-height: 94dvh;
+  overflow: auto;
+  touch-action: pan-y;
+}
+.groove > div:first-child {
+  margin: 0;
+}
+.groove > div:first-child button {
+  height: 32px;
+  min-width: 30px;
+}
+.groove .select {
+  background: #12161e;
+  border: 1px solid #343947;
+  height: 36px;
+  color: var(--accent);
+}
+.groove > button {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 9px;
+  overflow-wrap: anywhere;
+}
+.groove > button:hover,
+.modes > button:hover {
+  filter: brightness(1.25);
+}
+.groove h3 {
+  color: #abb4c4;
+  margin: 16px 0 8px;
+}
+.groove > div h3 {
+  color: var(--ink);
+  margin: 0;
+}
+.groove > button:last-child {
+  margin: 0;
+}
+.phone .groove {
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 14px;
+}
+.step-edit > div:first-child button.add-step {
+  width: auto;
+  padding: 0 0.72em;
+  white-space: nowrap;
+  color: var(--aqua);
+}
+.step-edit h3 {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.write-mode {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  background: #10131a;
+  padding: 2px;
+  border-radius: 6px;
+}
+.octave .write-mode button,
+.phone-strip .write-mode button {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  gap: 3px;
+  font-weight: 650;
+  white-space: nowrap;
+  background: none;
+  border: 0;
+  color: #b1bccd;
+  border-radius: 5px;
+  height: auto;
+}
+.octave .write-mode button:first-child,
+.phone-strip .write-mode button:first-child {
+  flex: 1.85;
+}
+.octave .write-mode {
+  align-items: stretch;
+  height: 2.5em;
+}
+.touch .octave .write-mode {
+  height: clamp(32px, 4.4vh, 42px);
+}
+.octave .write-mode button[aria-pressed='true'],
+.phone-strip .write-mode button[aria-pressed='true'] {
+  color: #10141e;
+  background: var(--accent);
+}
+.phone-strip .write-mode {
+  flex: 1;
+  min-width: 80px;
+  font-size: 12px;
+}
+.jam-hint {
+  color: var(--accent);
+  font-size: 0.9em;
+}
+@container (max-width:360px) {
+  .phone-strip .write-mode button:first-child {
+    flex-direction: column;
+    gap: 0;
+    flex: 1.1;
+  }
+  .phone-strip:has(.write-mode) .part-picker {
+    max-width: 28%;
+  }
+}
+@media (max-height: 775px) {
+  .octave:has(.write-mode) {
+    gap: 3px;
+  }
+}
+@media (max-width: 810px) {
+  .touch .library {
+    flex-shrink: 1;
+    min-width: 0;
+  }
+  .touch .transport .stop-take {
+    font-size: 12px;
+  }
+}
+@media (max-width: 360px), (max-width: 700px) and (orientation: landscape) {
+  .phone .transport .record-mode {
+    font-size: 11px;
+    gap: 2px;
+    padding: 0 4px;
+  }
+  .phone .transport .rec {
+    min-width: 34px;
+    width: 34px;
+  }
+  .phone .transport .stop-take {
+    width: auto;
+  }
+  .phone .jam-hint {
+    font-size: 11px;
+  }
+}
+/* Only expose the keyboard through the routing overlay. */
+main:has(.routing) .performance {
+  position: relative;
+  z-index: 11;
+  pointer-events: none;
+}
+main:has(.routing) .keyboard {
+  pointer-events: auto;
+}
+main:has(.routing) .octave {
+  pointer-events: none;
+}
+main:has(.routing) .part-picker {
+  pointer-events: none;
+}
+main:has(.routing) .routing {
+  z-index: 12;
+}
+.transport .stop-take span {
+  text-align: left;
+}
+.stop-take small {
+  display: block;
+  font-size: 0.8em;
+  line-height: 1.15;
+}
+.phone .transport .stop-take:has(small) {
+  max-width: min(55vw, 212px);
+}
+.phone.wide .transport .stop-take:has(small) {
+  max-width: min(28vw, 212px);
+}
+.groove .variation-strip {
+  gap: 3px;
+  height: 28px;
+  align-items: end;
+}
+.variation-strip i {
+  flex: 1;
+  height: 100%;
+  background: #303747;
+  position: relative;
+  border-radius: 2px;
+}
+.variation-strip i:nth-child(4n + 1) {
+  background: #444b60;
+}
+.variation-strip i:nth-child(4n):not(:last-child) {
+  margin-right: 3px;
+}
+.variation-strip i.now {
+  outline: 1px solid white;
+}
+.variation-strip b {
+  background: var(--accent);
+  width: 100%;
+  position: absolute;
+  left: 0;
+  border-radius: 2px;
+}
+@media (max-height: 410px) {
+  .groove.popover {
+    padding: 6px 12px;
+  }
+  .groove h3,
+  .groove .variation-strip,
+  .groove .select {
+    margin-block: 5px;
+  }
+  .groove > button {
+    padding: 5px 8px;
+    margin-bottom: 4px;
+  }
+}
+
+.library button small span {
+  display: inline;
+}
+.backdrop:has(.take) {
+  z-index: 20;
+}
+@media (max-width: 810px) {
+  .touch:not(.phone) .library button small span {
+    display: none;
+  }
+}
+@media (max-width: 360px), (max-width: 700px) and (orientation: landscape) {
+  .phone .library button small span,
+  .phone .library button:nth-child(2) svg {
+    display: none;
+  }
+  .phone .library button:nth-child(2) {
+    font-size: 12px;
+    gap: 3px;
+  }
+}
+@container (max-width:315px) {
+  .phone-strip:has(.write-mode) .part-picker > svg:first-child {
+    display: none;
+  }
+  .phone-strip:has(.write-mode) .part-picker {
+    min-width: 62px;
+  }
+  .phone-strip:has(.write-mode) > button {
+    min-width: 29px;
+  }
+  .phone-strip:has(.write-mode) .phone-octave b {
+    font-size: 10px;
+  }
+}

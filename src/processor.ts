@@ -8,6 +8,16 @@ declare function registerProcessor(name: string, processor: typeof AudioWorkletP
 class Instrument extends AudioWorkletProcessor {
   engine?: Engine
   frames = 0
+  // Transfer a block at a time, preserving the final partial block on Stop.
+  pcm?: Int16Array
+  written = 0
+  flush(done: boolean) {
+    if (!this.pcm) return
+    const pcm = this.pcm.subarray(0, this.written)
+    this.port.postMessage({ pcm, done }, [pcm.buffer])
+    this.pcm = done ? undefined : new Int16Array(16384)
+    this.written = 0
+  }
   constructor() {
     super()
     this.port.onmessage = ({ data: m }) => {
@@ -18,6 +28,10 @@ class Instrument extends AudioWorkletProcessor {
       const e = this.engine
       if (!e) return
       switch (m.type) {
+        case 'capture':
+          if (m.on) this.pcm = new Int16Array(16384)
+          else this.flush(true)
+          break
         case 'sync':
           e.sync(m.song)
           break
@@ -79,7 +93,16 @@ class Instrument extends AudioWorkletProcessor {
     const e = this.engine
     if (!e) return true
     e.render(outputs[0][0], outputs[0][1])
-    // Only send low-rate display data across the realtime audio boundary.
+    // Tap the actual post-effects output, including live voices and Punch FX.
+    if (this.pcm) {
+      const [left, right] = outputs[0]
+      for (let i = 0; i < left.length; i++) {
+        this.pcm[this.written++] = Math.round(left[i] * 32767)
+        this.pcm[this.written++] = Math.round(right[i] * 32767)
+        if (this.written === this.pcm.length) this.flush(false)
+      }
+    }
+    // Throttle display updates independently of the recording blocks.
     this.frames += outputs[0][0].length
     if (this.frames >= sampleRate / 30) {
       this.frames = 0

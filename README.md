@@ -10,16 +10,18 @@ Rift is a polyphonic wavetable synth, sampler and step sequencer for desktop, ta
 
 Open [Rift](https://danielgtaylor.github.io/rift/) and tap **Play** or press **Space** to start Neon Drift. Hold **1** for a stutter on the next snare, switch to **2** for reverse, and release to drop back into the groove. **3** crushes the sound and **4** slows it to a stop. On a touchscreen, hold the corresponding **Punch FX** pad.
 
-Click the preset name to pick one of 16 starting points. Each selection loads the entire arrangement and keeps the current master volume. To keep your beat and samples, choose a patch from the instrument list on Lead or Bass. If Rift restores an older session, choose a factory preset again to get its updated sound. Use the dice on the synth to change one oscillator or the dice on the sequencer to make a new groove. Undo with **⌘Z**.
+Open **Projects & demos** to see your saved projects and 16 demos. Each demo loads the entire arrangement and keeps your master volume. **Return to draft** brings back the last unsaved project you left, even after browsing several demos and reopening Rift. Save a named project with **⌘S** to keep it permanently on this device.
+
+Choose **Lead sound** or **Bass sound** to change a single instrument while keeping your beat and samples. **Wave** changes just the selected oscillator. Undo with **⌘Z**.
 
 ## Play on a phone
 
-Open [Rift](https://danielgtaylor.github.io/rift/) on your phone. Tap the preset name to pick a groove, press **Play**, and hold a colored pad for a live effect. The piano and pads stay within reach while you move between editors.
+Open [Rift](https://danielgtaylor.github.io/rift/) on your phone. Tap **Projects & demos** to pick a groove, press **Play**, and hold a colored pad for a live effect. The piano and pads stay within reach while you move between editors.
 
 <img src="docs/phone.png" alt="Phone synth with live output, punch effects and a one-octave piano" width="320"> <img src="docs/steps.png" alt="One track of the phone sequencer with all 16 steps visible" width="320">
 
 - **Sound** selects Lead, Bass or Sampler. The colored menu above the keys shows the current instrument. Pick another sound there to switch the keyboard and editor together.
-- **Shape** opens the filter, envelope and two LFOs. Tap an LFO’s target menu to assign a knob. For samples this tab becomes **Trim**, with a larger waveform.
+- **Shape** opens the filter, envelope and two LFOs. Tap an LFO’s target menu to assign a knob. Play the keys while adjusting the amount. For samples this tab becomes **Trim**, with a larger waveform.
 - **Steps** shows one track at a time. Pick a colored track. For synths and chromatic samples, tap a step and play a key. For one-shots, tap or drag to paint hits. Turn on **Edit steps** for finer adjustments. The small moving grid shows all seven tracks. Tap the sliders icon for swing, undo, redo and pattern tools.
 - **Effects** opens the rack. Tap the effect icon to switch it on or off, or its name for more controls.
 - **•••** opens project saving, WAV export, master volume, rewind and the metronome.
@@ -64,8 +66,8 @@ The keyboard icon in the waveform display opens the instrument list. Pick any of
 
 - Drag the wave vertically to scan through a table and horizontally to warp it. Try OSC B an octave below OSC A. The stacked and flat views show the selected oscillator. Sources such as FM Bell, Plucked String and Breath also change over the lifetime of a note.
 - Choose **Amp Stack** for sampled electric guitar. Drag the display vertically for Tone and horizontally for amp Gain. The bright line follows the cabinet output as you play. Unison at 2v plays a different take on each side. In **Downstroke**, OSC B adds the fifth. Turn it off for single-note riffs.
-- Drag the point on the filter to set cutoff and resonance. Its background spectrum shows the master output. Open **Envelope** for amplitude ADSR or **LFO** to modulate cutoff, position, pitch, or volume.
-- Drag knobs vertically, hold **Shift** for small adjustments, or double-click to reset. Click an effect icon to switch it on, click the name for parameters, and drag its dotted handle to reorder it.
+- Drag the point on the filter to set cutoff and resonance. Its background spectrum shows the master output. In **Envelope**, pull the peak right for a slower attack. Drag the middle point sideways for decay and vertically for sustain. Pull the last point left for a longer release.
+- Drag knobs vertically, hold **Shift** for small adjustments, or double-click to reset. Click an effect icon to switch it on, click the name for parameters, and drag its dotted handle to reorder it. Raising either Mix control enables the effect. The rack’s overall bypass stays where you set it.
 - Play the on-screen keyboard or the computer keys shown on it. Use **[** and **]** to change octave. Use the settings button to connect MIDI inputs. Note velocity, pitch bend, and CC1 are supported.
 
 ## Samples and recording
@@ -74,21 +76,22 @@ The keyboard icon in the waveform display opens the instrument list. Pick any of
 - **One shot** is the default. Any key triggers the full selection at the pad’s tuning. Click or drag across its sequencer row to add or erase hits.
 - Choose **Chromatic** to play notes and chords on the piano, computer keyboard or MIDI controller. **C4** matches the pad. Lower keys play it slower and higher keys play it faster. Release a key to fade out its note. Try recording a single sung word and playing a chord.
 - The mode applies to this pad across all four patterns. Switching back to Chromatic restores the pitches of steps you kept. The pads and **Z X C V B** always trigger the full selection.
-- **Mic** asks for microphone access. **Resample** records the output including punch effects. Press the same button to stop and load the recording onto the selected pad. Recording stops automatically after 59 seconds.
+- **Mic** asks for microphone access. **Resample** records the output including punch effects. The red stop button shows the original destination pad and elapsed time, even if you switch instruments. Stop within 59 seconds or wait for the timer. Listen to the take, then discard it or replace the pad. Keep its rhythm or clear its steps across all four patterns.
 - Adjust **Volume**, **Tune** and **Reverse** for each pad. Volume is linked to the track mixer, where you can also set pan.
 - Drag the waveform edges to trim playback. Double-click to reset the edges. **Crop** permanently removes audio outside the selection from this pad’s clip. It leaves the original file and other pads alone. Use **Undo** to recover the previous clip during this session.
 
 ## Sequencing and export
 
 - Click a step on Lead, Bass or a chromatic pad and play a key or chord. Release the last key to advance. Playback is optional. The highlighted pitches show the current step. Replacing them keeps its length, velocity, bend, chance and repeats.
-- **Skip** leaves a step untouched. **Hold** extends the preceding note into an empty step. **Delete** clears the selected step. Use **←** and **→** to move. **Done** or **Esc** returns the keys to free play. You can also start painting one-shots immediately.
-- Scroll a note to change pitch. Scroll a one-shot step or Shift-scroll a note for velocity. Right-click or Shift-click to edit a step, add chord tones, or change probability and repeats.
+- **Skip** leaves a step untouched. **Hold** extends the preceding note into an empty step. **Delete** clears the selected step. Use **←** and **→** to move. **Jam** lets you play freely while remembering your place. Starting playback also switches to Jam. Tap **Write** beside the keys to resume, or click any melodic step while playing. **Done** or **Esc** closes the step controls. You can also start painting one-shots immediately.
+- Scroll a note to change pitch. Scroll a one-shot step or Shift-scroll a note for velocity. Right-click or Shift-click to edit a step, add chord tones, or change probability and repeats. An empty step stays empty until you change a value or choose **Add step**.
 - Drag the right edge of a note horizontally to shorten or extend it. The line under the pitch shows short lengths and shaded cells show held notes. Drag vertically from the same edge to bend up or down. Double-click the edge to reset.
 - Right-click for finer control. Length ranges from 1/16 of a step to 16 steps. Bend moves up or down by up to 24 semitones. **Start bend** sets where the slide begins as a percentage of the note length. The starting pitch, duration and bend apply to the step, including its chord tones.
-- Press **R** to record keys and pads into the current sixteenth-note steps. Press **R** again to disarm. **Space** pauses or resumes. **Shift + Space** rewinds.
-- Select patterns A through D, click the copy icon then a destination, or turn on the chain icon to cycle all four. M and S mute or solo tracks in the sequence. Click a track icon to audition it.
+- Choose a recording mode beside the red record button. Press the button or **R** to start and again to stop. **Notes** records keys and pad hits into the grid. **Live mix** captures up to five minutes of stereo audio, including live playing and Punch FX. You can start the loop before or during the take, then listen back and save the WAV. **Space** pauses or resumes. **Shift + Space** rewinds.
+- Select patterns A through D or turn on the chain icon to cycle all four. Copy takes a snapshot of the current pattern. Pick a destination whenever you like, even as the chain plays on. M and S mute or solo tracks in the sequence. Click a track icon to audition it.
+- **Vary** lets you try ideas for one track or clear that track in the selected pattern. **New groove** and **Clear pattern** affect every track in that pattern. On a phone, open the sliders menu in **Steps** to find **Vary**.
 - **⌘S** saves a named project with its audio in the local app library. The last working session also autosaves. Browser development sessions use separate storage.
-- The download button exports the pattern or chain as a 48 kHz, 16-bit stereo WAV to Downloads. Export renders the sequencer and effects with a warm-up pass. Capture live playing with **Resample** first.
+- The download button exports the pattern or chain as a 48 kHz, 16-bit stereo WAV to Downloads. Export renders the sequencer and effects with a warm-up pass. Use **Live mix** for a performance.
 
 ## Development
 
