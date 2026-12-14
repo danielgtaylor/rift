@@ -445,3 +445,27 @@ main:has(.routing) .routing {
     font-size: 10px;
   }
 }
+
+.older-drafts {
+  margin-top: 10px;
+  color: #b6c2d6;
+}
+.older-drafts summary {
+  cursor: pointer;
+  padding: 0.5em;
+}
+.older-drafts button {
+  width: 100%;
+  justify-content: space-between;
+  padding: 0.75em;
+  border-top: 1px solid var(--line);
+}
+.older-drafts button span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.older-drafts small {
+  white-space: nowrap;
+  color: var(--muted);
+}

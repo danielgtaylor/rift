@@ -1,7 +1,6 @@
 import { lfoValue, lfoShapes, lfoColors } from './modulation.ts'
 import { instrument, patchNames } from './patches.ts'
 import { RouteButton } from './Routing.tsx'
-import { Piano } from 'lucide-react'
 import { useEffect, useRef, useState, type PointerEvent as PE } from 'react'
 import { Maximize2, Minimize2, Layers, Activity, ChevronLeft, ChevronRight } from 'lucide-react'
 import { audio } from './audio.ts'
@@ -167,7 +166,19 @@ export function Table() {
       changed()
     })
   }
-  const cycle = (d: number) => edit(() => (osc.wave = (osc.wave + d + shapes.length) % shapes.length))
+  const partName = s.part ? 'Bass' : 'Lead'
+  const patchIndex = patchNames.indexOf(patch.name)
+  const selectPatch = (i: number) => {
+    if (i === patchNames.length) return
+    edit(() => {
+      s.song.parts[s.part] = instrument(i)
+      s.osc = 0
+    })
+    if (!s.playing)
+      audio.send('note', { part: s.part, note: s.part ? 36 : 60, id: 'preview', velocity: 0.8, duration: 0.53 })
+  }
+  const cycle = (delta: number) =>
+    selectPatch(((patchIndex < 0 && delta < 0 ? 0 : patchIndex) + delta + patchNames.length) % patchNames.length)
   return (
     <div className={'graph surface ' + (s.focus ? 'focus' : '')}>
       <canvas
@@ -180,9 +191,6 @@ export function Table() {
         onPointerDown={start}
       />
       <div className="overlay">
-        <button onClick={() => cycle(-1)} title="Previous wavetable">
-          <ChevronLeft />
-        </button>
         <MenuSelect
           label="Wavetable"
           caption="Wave"
@@ -190,37 +198,25 @@ export function Table() {
           index={osc.wave}
           select={(i) => edit(() => (osc.wave = i))}
         />
-        <button onClick={() => cycle(1)} title="Next wavetable">
-          <ChevronRight />
-        </button>
         <div className="spacer" />
         <div className="instrument">
-          <Piano />
+          <button onClick={() => cycle(-1)} title={'Previous ' + partName + ' sound'}>
+            <ChevronLeft />
+          </button>
           <MenuSelect
-            label={s.part ? 'Bass sound' : 'Lead sound'}
-            caption={s.part ? 'Bass sound' : 'Lead sound'}
-            list={patchNames.includes(patch.name) ? patchNames : [...patchNames, patch.name]}
-            index={patchNames.includes(patch.name) ? patchNames.indexOf(patch.name) : patchNames.length}
-            select={(i) => {
-              if (i === patchNames.length) return
-              edit(() => {
-                s.song.parts[s.part] = instrument(i)
-                s.osc = 0
-              })
-              if (!s.playing)
-                audio.send('note', {
-                  part: s.part,
-                  note: s.part ? 36 : 60,
-                  id: 'preview',
-                  velocity: 0.8,
-                  duration: 0.53,
-                })
-            }}
+            label={partName + ' sound'}
+            caption={partName + ' sound'}
+            list={patchIndex >= 0 ? patchNames : [...patchNames, patch.name]}
+            index={patchIndex >= 0 ? patchIndex : patchNames.length}
+            select={selectPatch}
           />
+          <button onClick={() => cycle(1)} title={'Next ' + partName + ' sound'}>
+            <ChevronRight />
+          </button>
         </div>
         <button title="Toggle 2D / 3D view" onClick={() => setFlat(!flat)}>
           {flat ? <Activity /> : <Layers />}
-          {flat ? '2D' : '3D'}
+          <span>{flat ? '2D' : '3D'}</span>
         </button>
         <button
           title={s.focus ? 'Exit full view' : 'Expand waveform'}

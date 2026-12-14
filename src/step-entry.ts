@@ -1,10 +1,23 @@
-import { makeStep, playsNotes, type Step, type Track } from './model.ts'
+import { makeStep, patternIndex, playsNotes, stepDuration, type Song, type Step, type Track } from './model.ts'
+
+// Allow a little more room for playing behind the beat than ahead of it.
+// The short and long halves of a swung beat each have their own window.
+export function recordPosition(song: Song, pattern: number, step: number, elapsed: number) {
+  if (!song.chain) pattern = song.pattern
+  if (step < 0) return { pattern, column: 0 }
+  if (elapsed < 0.6 * stepDuration(song.bpm, song.swing, step)) return { pattern, column: step }
+  if (step === 15 && song.chain) pattern = patternIndex(pattern + 1)
+  return { pattern, column: (step + 1) % 16 }
+}
 
 // The edit cursor stays on one pattern even when the transport is playing a chain.
 export class StepEntry {
   pattern: number
   column = 0
   private held = new Set<string>()
+  // Keep released chord tones until the final finger lifts. A moving
+  // pointer replaces only its own pitch, even across a unison.
+  private pitches = new Map<string, number>()
 
   constructor(pattern: number) {
     this.pattern = pattern
@@ -14,21 +27,25 @@ export class StepEntry {
   }
   move(column = this.column) {
     this.held.clear()
+    this.pitches.clear()
     this.column = (column + 16) % 16
   }
   press(id: string, cell: Step | null, note: number, velocity: number): Step {
-    const add = this.inChord
+    const step = cell ? { ...cell } : makeStep(note, velocity)
     this.held.add(id)
-    if (add && cell) {
-      if (cell.notes.length < 6 && !cell.notes.includes(note)) cell.notes.push(note)
-      return cell
-    }
-    const step = cell ? { ...cell, notes: [note] } : makeStep(note, velocity)
+    this.pitches.set(id, note)
+    step.notes = [...new Set(this.pitches.values())].slice(0, 6)
     delete step.sampleKeys
     return step
   }
   release(id: string) {
-    if (this.held.delete(id) && !this.inChord) this.move(this.column + 1)
+    if (!this.held.delete(id) || this.inChord) return false
+    return this.advance()
+  }
+  advance() {
+    if (this.column === 15) return true
+    this.move(this.column + 1)
+    return false
   }
 }
 

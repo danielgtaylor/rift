@@ -38,7 +38,7 @@ class Audio {
   node?: AudioWorkletNode
   ready?: Promise<void>
   onCapture?: (samples: Int16Array<ArrayBuffer>, done: boolean) => void
-  onStep?: (step: number, pattern: number, mask: number) => void
+  onStep?: (step: number, pattern: number, mask: number, when: number) => void
   onError?: (message: string) => void
   song!: Song
   private micActive = false
@@ -70,7 +70,7 @@ class Audio {
     node.port.onmessage = ({ data }) => {
       if (data.pcm) this.onCapture?.(data.pcm, data.done)
       else if (data.display) this.visual = data
-      else this.onStep?.(data.step, data.pattern, data.mask)
+      else this.onStep?.(data.step, data.pattern, data.mask, data.when)
     }
     this.analyser = context.createAnalyser()
     this.analyser.fftSize = 2048

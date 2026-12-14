@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Check, ChevronDown, Circle, Square, X } from 'lucide-react'
-import { saveWav, nativeShare } from './audio.ts'
+import { saveWav, nativeShare, rate } from './audio.ts'
 import { touch } from './layout.ts'
 import { clock } from './capture.ts'
-import { synthCount } from './model.ts'
+import { seconds, synthCount } from './model.ts'
 import { state as s, notify, record, keepTake, toast } from './store.ts'
 
 export function RecordControl() {
@@ -120,10 +120,13 @@ export function RecordModes() {
 export function TakeReview() {
   const {
     blob,
+    buffer,
     session: { slot, source, name },
   } = s.take!
+  const count = s.song.patterns.reduce((n, rows) => n + rows[slot].filter(Boolean).length, 0)
+  const longTake = !!buffer && buffer.length / rate > 60 / s.song.bpm && count > 0
   const [url, setUrl] = useState('')
-  const [clear, setClear] = useState(false)
+  const [clear, setClear] = useState<boolean | null>(longTake ? null : false)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   useEffect(() => {
@@ -132,7 +135,6 @@ export function TakeReview() {
     return () => URL.revokeObjectURL(src)
   }, [blob])
   const mix = source === 'Live mix'
-  const count = s.song.patterns.reduce((n, rows) => n + rows[slot].filter(Boolean).length, 0)
   const file = new File([blob], name.replaceAll('/', '-') + ' - Live mix.wav', { type: blob.type })
   const share = mix && !nativeShare && touch && navigator.canShare?.({ files: [file] })
   const save = async () => {
@@ -153,18 +155,30 @@ export function TakeReview() {
         <header>
           <h2>{source} · Review take</h2>
         </header>
-        <p>{mix ? 'Stereo WAV · ' + name : 'Replace ' + name + ' on pad ' + (slot - synthCount + 1) + '?'}</p>
+        <p>
+          {mix ? 'Stereo WAV · ' + name : 'Replace ' + name + ' on pad ' + (slot - synthCount + 1) + '?'}
+          {buffer && ' · ' + seconds(buffer.length / rate)}
+        </p>
         {url && <audio controls src={url} preload="metadata" />}
         {!mix && count > 0 && (
           <>
             <p>
               {count} {count === 1 ? 'step uses' : 'steps use'} this pad across patterns A–D.
+              {longTake && ' Choose whether to play this take on those steps or clear them.'}
             </p>
             <div className="seg">
-              <button aria-pressed={!clear} className={!clear ? 'active' : ''} onClick={() => setClear(false)}>
+              <button
+                aria-pressed={clear === false}
+                className={clear === false ? 'active' : ''}
+                onClick={() => setClear(false)}
+              >
                 Keep rhythm
               </button>
-              <button aria-pressed={clear} className={clear ? 'active' : ''} onClick={() => setClear(true)}>
+              <button
+                aria-pressed={clear === true}
+                className={clear ? 'active' : ''}
+                onClick={() => setClear(true)}
+              >
                 Clear rhythm
               </button>
             </div>
@@ -181,7 +195,11 @@ export function TakeReview() {
           >
             {saved ? 'Done' : 'Discard'}
           </button>
-          <button className="primary" disabled={saving} onClick={mix ? save : () => keepTake(clear)}>
+          <button
+            className="primary"
+            disabled={saving || clear === null}
+            onClick={mix ? save : () => keepTake(clear === true)}
+          >
             {mix ? (nativeShare || share ? 'Share WAV' : 'Save WAV') : clear ? 'Replace & clear' : 'Replace pad'}
           </button>
         </div>

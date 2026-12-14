@@ -3,13 +3,15 @@ import { isClip } from './drums.ts'
 import { useSyncExternalStore } from 'react'
 import { audio, sampleData, samples, rate } from './audio.ts'
 import { Capture, type Source, type Take } from './capture.ts'
-import { StepEntry, holdSource } from './step-entry.ts'
+import { StepEntry, holdSource, recordPosition } from './step-entry.ts'
 import {
   preset,
+  presets,
   keyboardOctave,
   synthCount,
   upgradeSong,
   makeStep,
+  gateSteps,
   playsNotes,
   makeTrack,
   sampleRoot,
@@ -51,7 +53,7 @@ export const state = {
   capture: null as Capture | null,
   take: null as (Take & { session: Capture }) | null,
   dirty: false,
-  draft: '',
+  drafts: [] as Draft[],
   audition: false,
   metro: false,
   octave: 3,
@@ -90,14 +92,17 @@ export function toast(message: string) {
 const s = state
 audio.song = s.song
 audio.onError = toast
-audio.onStep = (step, pattern, mask) => {
+let stepStarted = 0
+audio.onStep = (step, pattern, mask, when) => {
   if (!s.playing) return
+  stepStarted = when
   Object.assign(s, { step, pattern, mask })
   notify()
 }
 
 interface Saved {
   dirty?: boolean
+  draft?: Draft
   song: Song
   clips: Record<number, Float32Array>
 }
@@ -121,27 +126,87 @@ function snapshot(): Saved {
   s.song.tracks.forEach((t) => {
     if (isClip(t.sample)) clips[t.sample] = samples[t.sample]
   })
-  return { song: structuredClone(s.song), clips, dirty: s.dirty }
+  return { song: structuredClone(s.song), clips, dirty: s.dirty, draft: openDraft }
 }
-// Named projects always have string keys. Reserve one numeric key for the
-// unsaved loop left behind, separate from the active autosave at ''.
-const draftKey = 1
-let sessionDraft: Saved | undefined
+// Named projects always have string keys. The current autosave uses ''.
+type Draft = { key: number; name: string; time: number }
+let openDraft: Draft | undefined
+const draftKeys = [1, 3, 4] // key 1 was the single draft in 1.5
+const draftIndex = 5
+const editsKey = 2
+type Edits = Pick<Saved, 'song' | 'dirty' | 'draft'> & { audioId: string }
+let previousClips: Saved['clips'] = {}
+let audioId = ''
+const sessionDrafts = new Map<number, Saved>()
 let autosave = 0
+let pending = false
+function saveCurrent() {
+  pending = false
+  const saved = snapshot()
+  const ids = Object.keys(saved.clips).map(Number)
+  // Cropping and import always replace buffers. Unchanged clips can stay
+  // on disk across many edits to the sequence, even during a recording.
+  if (
+    ids.length !== Object.keys(previousClips).length ||
+    ids.some((id) => saved.clips[id] !== previousClips[id])
+  ) {
+    audioId = ids.length ? crypto.getRandomValues(new Uint32Array(4)).join('-') : ''
+    previousClips = saved.clips
+  }
+  const edits: Edits = { song: saved.song, dirty: saved.dirty, draft: saved.draft, audioId }
+  void db((store) => {
+    if (!edits.audioId) {
+      store.delete(editsKey)
+      return store.put(saved, '')
+    }
+    // Check the revision in the same transaction in case another tab
+    // replaced the autosave or the previous write failed.
+    const current = store.get(editsKey)
+    current.onsuccess = () => {
+      if (current.result?.audioId !== edits.audioId) store.put({ ...saved, audioId: edits.audioId }, '')
+      store.put(edits, editsKey)
+    }
+    return current
+  }).catch(() => toast('Autosave failed. Check disk space.'))
+}
+export function flushAutosave() {
+  if (!autosave) return
+  clearTimeout(autosave)
+  autosave = 0
+  if (pending) saveCurrent()
+}
 function persist() {
   if (!s.loaded) return
+  // Write the first edit immediately. Coalesce a stream of knob movements
+  // and finish it on release, so a quick reload doesn't drop the last note.
+  if (!autosave) saveCurrent()
+  else pending = true
   clearTimeout(autosave)
-  autosave = window.setTimeout(
-    () => void db((x) => x.put(snapshot(), '')).catch(() => toast('Autosave failed. Check disk space.')),
-    350,
-  )
+  autosave = window.setTimeout(flushAutosave, 350)
 }
 export async function init() {
   try {
-    const saved: Saved = await db((x) => x.get(''))
-    if (saved) restore(saved)
-    const last: Saved | undefined = await db((x) => x.get(draftKey))
-    s.draft = last?.song.name ?? ''
+    const saved: Saved & { audioId?: string } = await db((x) => x.get(''))
+    if (saved?.audioId) {
+      const edits: Edits | undefined = await db((x) => x.get(editsKey))
+      if (edits?.audioId === saved.audioId) {
+        saved.song = edits.song
+        saved.dirty = edits.dirty
+        saved.draft = edits.draft
+        previousClips = saved.clips
+        audioId = edits.audioId
+      }
+    }
+    if (saved) {
+      restore(saved)
+      audio.sync(s.song)
+    }
+    const drafts: Draft[] | undefined = await db((x) => x.get(draftIndex))
+    if (drafts) s.drafts = drafts
+    else {
+      const last: Saved | undefined = await db((x) => x.get(draftKeys[0]))
+      if (last) s.drafts = [{ key: draftKeys[0], name: last.song.name, time: 0 }]
+    }
     await refresh()
   } catch {
     toast('Local storage unavailable')
@@ -160,9 +225,11 @@ export async function save(name: string) {
   const saved = snapshot()
   saved.song.name = name.trim()
   saved.dirty = false
+  saved.draft = undefined
   try {
     await db((x) => x.put(saved, saved.song.name))
     s.song.name = saved.song.name
+    openDraft = undefined
     s.dirty = false
     await refresh()
     s.dialog = ''
@@ -176,38 +243,49 @@ export async function remove(name: string) {
   await db((x) => x.delete(name))
   await refresh()
 }
-export async function load(name: string | number | null) {
+function rememberDraft() {
+  // Browsing back and forth should never fill the history with duplicates.
+  if (openDraft && s.drafts.some((d) => d.key === openDraft?.key && d.time === openDraft.time)) return
+  // Rotate keys, not audio buffers. The small index lets us show the
+  // previous projects without loading all of their clips at launch.
+  const key = draftKeys.find((n) => !s.drafts.some((d) => d.key === n)) ?? s.drafts.at(-1)!.key
+  const previous = snapshot()
+  const drafts = [{ key, name: previous.song.name, time: Date.now() }, ...s.drafts.filter((d) => d.key !== key)]
+  s.drafts = drafts
+  sessionDrafts.set(key, previous)
+  void db((store) => {
+    store.put(previous, key)
+    return store.put(drafts, draftIndex)
+  }).catch(() => toast('Draft kept in memory only. Check storage before quitting.'))
+}
+export async function load(name: string | number | Draft) {
   if (s.capture || s.take) return toast('Finish your take before switching projects')
-  const saved: Saved | undefined =
-    typeof name === 'number'
-      ? { song: preset(name), clips: {}, dirty: false }
-      : name === null && sessionDraft
-        ? sessionDraft
-        : await db<Saved>((x) => x.get(name ?? draftKey)).catch(() => undefined)
+  let saved: Saved | undefined
+  if (typeof name === 'number') saved = { song: preset(name), clips: {}, dirty: false }
+  else {
+    const key = typeof name === 'string' ? name : name.key
+    if (typeof key === 'number') saved = sessionDrafts.get(key)
+    saved ??= await db<Saved>((x) => x.get(key)).catch(() => undefined)
+  }
   if (!saved) return toast('Could not open this project')
   endPass()
-  // Browsing further demos must never evict the work left behind.
-  if (s.dirty) {
-    const previous = snapshot()
-    s.draft = previous.song.name
-    sessionDraft = previous
-    void db((x) => x.put(previous, draftKey)).catch(() => {
-      toast('Draft kept in memory only. Check storage before quitting.')
-    })
-  }
+  if (s.dirty) rememberDraft()
   mark()
-  saved.song.volume = s.song.volume
   s.writer = null
-  restore(saved)
+  const volume = s.song.volume
+  restore({ ...saved, draft: typeof name === 'object' ? name : undefined })
+  s.song.volume = volume
   fitPhoneKeys()
-  if (s.playing) audio.send('start')
+  if (s.playing) s.step = -1
   s.dialog = ''
   s.osc = 0
   s.sampleSelected = false
   s.modTab = 0
   changed(false)
+  if (s.playing) audio.send('start')
 }
 function restore(data: Saved) {
+  openDraft = data.draft
   s.dirty = data.dirty ?? true
   s.song = upgradeSong(structuredClone(data.song))
   if (!playsNotes(s.song.tracks[selectedTrack()])) s.writer = null
@@ -218,7 +296,6 @@ function restore(data: Saved) {
   }
   s.pattern = s.song.pattern
   if (!s.playing) s.step = -1
-  audio.sync(s.song)
 }
 function historyItem() {
   const cursor = s.writer && { pattern: s.writer.pattern, track: selectedTrack(), column: s.writer.column }
@@ -226,12 +303,42 @@ function historyItem() {
 }
 const past: ReturnType<typeof historyItem>[] = [],
   future: ReturnType<typeof historyItem>[] = []
+let wheel: { target: object; time: number; fine: boolean; pixels: number; started: boolean } | null = null
+// A mechanical notch is one change. Trackpad events are usually small
+// fractions of a notch and include momentum after the fingers lift.
+export function wheelEdit(
+  target: object,
+  event: Pick<WheelEvent, 'deltaMode' | 'deltaY' | 'shiftKey'>,
+  apply: (direction: number) => void,
+  threshold = 40,
+) {
+  const time = performance.now()
+  if (!wheel || wheel.target !== target || wheel.fine !== event.shiftKey || time - wheel.time > 300)
+    wheel = { target, time, fine: event.shiftKey, pixels: 0, started: false }
+  const gesture = wheel
+  gesture.time = time
+  gesture.pixels += event.deltaMode
+    ? -threshold * Math.sign(event.deltaY)
+    : clamp(-event.deltaY, -threshold, threshold)
+  if (Math.abs(gesture.pixels) < threshold) return
+  const direction = Math.sign(gesture.pixels)
+  gesture.pixels -= direction * threshold
+  if (!gesture.started) {
+    mark()
+    gesture.started = true
+    wheel = gesture
+  }
+  apply(direction)
+  changed()
+}
 export function mark() {
+  wheel = null
   past.push(historyItem())
   if (past.length > 48) past.shift()
   future.length = 0
 }
 export function undo(redo = false) {
+  wheel = null
   if (s.capture && s.capture.source !== 'Live mix') return toast('Finish the sample take before undoing')
   const data = (redo ? future : past).pop()
   if (!data) {
@@ -250,18 +357,25 @@ export function undo(redo = false) {
   changed(false)
 }
 export function changed(content = true) {
-  if (content) s.dirty = true
+  if (content) {
+    s.dirty = true
+    openDraft = undefined
+  }
   audio.sync(s.song)
   persist()
   notify()
 }
-export function edit(action: () => void) {
+export function edit(action: () => void, content = true) {
   mark()
   action()
-  changed()
+  changed(content)
 }
+// Auditioning one track or looping a bar of a factory demo shouldn't
+// replace the unsaved song we just left. Named projects still track edits.
+export const isDemo = () => presets.some((p) => p.name === s.song.name)
 export function play() {
   s.playing = !s.playing
+  stepStarted = audio.context?.currentTime ?? 0
   if (s.playing && s.writer) {
     s.writer.move()
     s.audition = true
@@ -287,10 +401,7 @@ let recordedPass = false
 const writingBlocked = 'Stop recording notes to write individual steps'
 function endPass() {
   // Close notes still held at the punch-out point.
-  for (const [id, step] of recordingNotes) {
-    const key = s.keys.get(id)
-    if (key) step.gate = recordedLength(key.down)
-  }
+  for (const take of recordingNotes.values()) finishNote(take)
   if (recordingNotes.size) changed()
   s.recording = false
   recordedPass = false
@@ -308,6 +419,10 @@ export function record() {
   s.writer = null
   if (s.recording) endPass()
   else {
+    // The keyboard only auditions inside these editors. R must leave that
+    // state before showing an armed note recorder.
+    s.cell = null
+    s.routing = null
     s.recording = true
     if (!s.playing) play()
   }
@@ -365,7 +480,11 @@ export function panic() {
   if (audio.ready) audio.send('panic')
   notify()
 }
-const recordingNotes = new Map<string, Step>()
+type RecordedNote = { step: Step; column: number; down: number }
+const recordingNotes = new Map<string, RecordedNote>()
+function finishNote({ step, column, down }: RecordedNote) {
+  step.gate = gateSteps(s.song, column, (performance.now() - down) / 1000)
+}
 export function beginWriting(track: number, pattern: number, column: number) {
   if (s.recording) return toast(writingBlocked)
   selectTrack(track)
@@ -414,8 +533,13 @@ export function writerAction(action: 'back' | 'skip' | 'hold' | 'delete') {
     const step = row[from]!
     if (step.gate < col + 1 - from) edit(() => (step.gate = col + 1 - from))
   }
-  cursor.move(col + (action === 'back' ? -1 : 1))
+  if (action === 'back') cursor.move(col - 1)
+  else if (cursor.advance()) return endPattern()
   notify()
+}
+function endPattern() {
+  s.writer = null
+  toast('End of pattern · Back to free play')
 }
 function capture(row: number, note: number, velocity: number, id?: string) {
   if (s.routing || s.take || s.dialog || s.cell) return
@@ -429,27 +553,32 @@ function capture(row: number, note: number, velocity: number, id?: string) {
     return
   }
   if (!s.recording) return
-  const pattern = s.song.chain ? s.pattern : s.song.pattern
-  const steps = s.song.patterns[pattern][row],
-    i = Math.max(0, s.step)
+  const elapsed = (audio.context?.currentTime ?? 0) - stepStarted
+  const { pattern, column: i } = recordPosition(s.song, s.pattern, s.step, elapsed)
+  const steps = s.song.patterns[pattern][row]
+  // A live hit is already sounding. Don't play it again at the next boundary.
+  if (i !== s.step) audio.send('monitor', { track: row, pattern, column: i })
   // A pass is one gesture, even if it spans several bars.
   if (!recordedPass) {
     mark()
     recordedPass = true
   }
-  const chord = steps[i]
-  // Only combine keys recorded into this same cell, never an existing drum hit.
-  if (id && chord && [...recordingNotes.values()].includes(chord)) {
-    if (!chord.notes.includes(note) && chord.notes.length < 6) chord.notes.push(note)
+  // All fingers in a chord share one gate, from first press to last release.
+  const chord = id && [...recordingNotes.values()].find((held) => held.step === steps[i])
+  if (id && chord) {
+    const notes = chord.step.notes
+    if (!notes.includes(note) && notes.length < 6) notes.push(note)
+    recordingNotes.set(id, chord)
   } else {
-    steps[i] = makeStep(note, velocity)
+    const step = makeStep(note, velocity)
+    steps[i] = step
+    if (id) recordingNotes.set(id, { step, column: i, down: s.keys.get(id)!.down })
   }
-  if (id) recordingNotes.set(id, steps[i]!)
   changed()
 }
 export function noteOn(note: number, id: string, velocity = 0.84) {
   if (s.take) return
-  if (s.keys.has(id)) noteOff(id)
+  if (s.keys.has(id)) noteOff(id, !!s.writer && !s.audition)
   const track = selectedTrack()
   s.keys.set(id, { note, down: performance.now(), track })
   if (!playsNotes(s.song.tracks[track])) return hit(track, velocity)
@@ -457,21 +586,18 @@ export function noteOn(note: number, id: string, velocity = 0.84) {
   capture(track, note, velocity, id)
   notify()
 }
-function recordedLength(down: number) {
-  return clamp(((performance.now() - down) * s.song.bpm) / 15000, 0.0625, 16)
-}
-export function noteOff(id: string) {
+export function noteOff(id: string, retarget = false) {
   const key = s.keys.get(id)
   if (!key) return
   const duration = (performance.now() - key.down) / 1000
-  const step = recordingNotes.get(id)
-  if (step && s.recording) {
-    step.gate = recordedLength(key.down)
+  const take = recordingNotes.get(id)
+  if (take && s.recording) {
+    finishNote(take)
     changed()
   }
   recordingNotes.delete(id)
   s.keys.delete(id)
-  s.writer?.release(id)
+  if (!retarget && s.writer?.release(id)) endPattern()
   audio.send('off', { id, duration })
   notify()
 }

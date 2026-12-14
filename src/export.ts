@@ -1,8 +1,10 @@
 import { wavHeader } from './wav.ts'
-import { type Song } from './model.ts'
+import { defaultVolume, type Song } from './model.ts'
 import { Engine } from './engine.ts'
 export function renderLoop(song: Song, samples: Float32Array[], rate: number) {
-  const engine = new Engine(song, rate)
+  // Loop export is independent of speaker level. Live mix still records
+  // exactly what the player hears, including master volume moves.
+  const engine = new Engine({ ...song, volume: defaultVolume }, rate)
   samples.forEach((s, i) => {
     if (s) engine.samples[i] = s
   })

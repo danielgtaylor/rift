@@ -60,6 +60,7 @@ export const sampleIds = Object.keys(sampleNames).map(Number)
 export const sampleLabels = sampleIds.map((id) => sampleNames[id])
 export const synthCount = 2
 export const sampleRoot = 60 // C4 plays the pad at its current tuning.
+export const defaultVolume = 0.78
 export const trackCount = synthCount + 5
 export const patterns = ['A', 'B', 'C', 'D']
 export const pianoKeys = 'awsedftgyhujkolp;'
@@ -197,6 +198,17 @@ export function gateSeconds(song: Song, start: number, gate: number) {
     Math.min(1, rest) * stepDuration(song.bpm, song.swing, start) +
     Math.max(0, rest - 1) * stepDuration(song.bpm, song.swing, start + 1)
   )
+}
+
+// Invert gateSeconds for a live take. A swung pair is still an eighth note,
+// but the first fractional step can land on either side of the swing.
+export function gateSteps(song: Song, start: number, duration: number) {
+  const pair = 30 / song.bpm
+  const pairs = Math.floor(duration / pair)
+  const remainder = duration - pairs * pair
+  const first = stepDuration(song.bpm, song.swing, start)
+  const fraction = remainder <= first ? remainder / first : 1 + (remainder - first) / (pair - first)
+  return clamp(pairs * 2 + fraction, 0.0625, 16)
 }
 
 type EventNote = [step: number, pitch: number | number[], length: number, bend?: number]
@@ -627,7 +639,7 @@ export function preset(index = 0): Song {
     name: p.name,
     bpm: p.bpm,
     swing: p.swing,
-    volume: 0.78,
+    volume: defaultVolume,
     pattern: 0,
     chain: 'bars' in p,
     parts: [instrument(p.lead), instrument(p.bass)],

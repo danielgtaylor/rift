@@ -29,12 +29,14 @@ import {
   state as s,
   notify,
   mark,
+  wheelEdit,
   changed,
   edit,
   hit,
   selectTrack,
   selectedTrack,
   activePattern,
+  isDemo,
   beginWriting,
   finishWriting,
   writerAction,
@@ -572,7 +574,7 @@ export function Grid({ phone = false }: { phone?: boolean }) {
     song.pattern = i
     song.chain = false
     s.pattern = i
-    changed(wasChained)
+    changed(wasChained && !isDemo())
   }
   return (
     <section className="panel sequencer">
@@ -620,7 +622,7 @@ export function Grid({ phone = false }: { phone?: boolean }) {
                   edit(() => {
                     song.pattern = pattern
                     song.chain = !song.chain
-                  })
+                  }, !isDemo())
                 }
               >
                 <Link2 />
@@ -754,14 +756,16 @@ export function Grid({ phone = false }: { phone?: boolean }) {
                 <button
                   className={'ms ' + (track.mute ? 'muted-track' : '')}
                   title={'Mute ' + track.name}
-                  onClick={() => edit(() => (track.mute = !track.mute))}
+                  aria-pressed={track.mute}
+                  onClick={() => edit(() => (track.mute = !track.mute), !isDemo())}
                 >
                   M
                 </button>
                 <button
                   className={'ms ' + (track.solo ? 'solo' : '')}
                   title={'Solo ' + track.name}
-                  onClick={() => edit(() => (track.solo = !track.solo))}
+                  aria-pressed={track.solo}
+                  onClick={() => edit(() => (track.solo = !track.solo), !isDemo())}
                 >
                   S
                 </button>
@@ -841,8 +845,7 @@ export function Grid({ phone = false }: { phone?: boolean }) {
                     }}
                     onWheel={(e) => {
                       if (!cell) return
-                      edit(() => {
-                        const delta = Math.sign(-e.deltaY)
+                      wheelEdit(cell, e, (delta) => {
                         if (!pitched || e.shiftKey) cell.velocity = clamp(cell.velocity + delta * 0.05, 0.05, 1)
                         else {
                           cell.notes = cell.notes.map((n) => clamp(n + delta, 12, 108))

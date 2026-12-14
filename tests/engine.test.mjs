@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { preset, presets, stepDuration, keyboardOctave, makeStep } from '../src/model.ts'
+import { preset, presets, stepDuration, gateSeconds, gateSteps, keyboardOctave, makeStep } from '../src/model.ts'
 import { Engine } from '../src/engine.ts'
+import { Rack } from '../src/effects.ts'
 import { renderLoop } from '../src/export.ts'
 
 test('swing preserves the beat and a chain advances after 16 steps', () => {
@@ -20,6 +21,52 @@ test('swing preserves the beat and a chain advances after 16 steps', () => {
     [15, 0],
     [0, 1],
   ])
+})
+
+test('recording a held key preserves its duration on either half of a swung beat', () => {
+  const song = preset()
+  song.swing = 0.57
+  for (const column of [0, 1, 15]) {
+    for (const length of [0.125, 1, 1.3, 2, 3.8, 16]) {
+      const held = gateSeconds(song, column, length)
+      assert.ok(Math.abs(gateSteps(song, column, held) - length) < 1e-10)
+    }
+  }
+})
+
+test('mute, solo and pause fade sequenced samples without cutting a live pad or key', () => {
+  const song = preset()
+  const rows = song.patterns[0]
+  for (const row of rows) row.fill(null)
+  rows[2][0] = makeStep()
+  rows[3][0] = makeStep()
+  song.tracks[3].chromatic = true
+  const engine = new Engine(song, 24000)
+  const render = () => engine.render(new Float32Array(256), new Float32Array(256))
+  engine.start()
+  render()
+  engine.hit(2, 1)
+  engine.note(60, 1, 'finger', Infinity, 3)
+  song.tracks[2].mute = true
+  engine.sync(song)
+  render()
+  assert.deepEqual(
+    engine.hits.map((h) => h.track),
+    [3, 2, 3],
+  )
+  song.tracks[0].solo = true
+  engine.sync(song)
+  render()
+  assert.deepEqual(
+    engine.hits.map((h) => h.track),
+    [2, 3],
+  )
+  engine.pause()
+  render()
+  assert.deepEqual(
+    engine.hits.map((h) => h.track),
+    [2, 3],
+  )
 })
 
 test('every factory preset produces finite audible stereo output', () => {
@@ -152,8 +199,54 @@ test('a released voice ends and slow one-bar delay stays in bounds', () => {
   assert.ok(left.every(Number.isFinite))
 })
 
-test('WAV has the requested length and respects mutes', () => {
+test('a monitored early hit skips just its own trigger on the first pass', () => {
   const song = preset()
+  for (const row of song.patterns[0]) row.fill(null)
+  song.patterns[0][2][1] = makeStep()
+  song.patterns[0][3][1] = makeStep()
+  const engine = new Engine(song, 24000)
+  engine.start()
+  engine.advance()
+  engine.hit(2, 1)
+  engine.monitor(2, 0, 1)
+  engine.advance()
+  engine.trigger()
+  assert.deepEqual(
+    engine.hits.map((h) => h.track),
+    [2, 3],
+  )
+  for (let i = 0; i < 16; i++) engine.advance()
+  engine.trigger()
+  assert.deepEqual(
+    engine.hits.map((h) => h.track),
+    [2, 3, 2, 3],
+  )
+})
+
+test('bringing delay back after bypass does not echo the previous phrase', () => {
+  const song = preset()
+  song.bpm = 120
+  for (const fx of song.fx) fx.on = false
+  Object.assign(song.fx[2], { on: true, a: 2, b: 0, mix: 1 })
+  const rack = new Rack(8000)
+  const process = (input) => rack.process(input, input, song, 0, song.fx)
+  for (let i = 0; i < 800; i++) process(Math.sin(i * 0.27))
+  // Re-enable one delay period after wrapping back onto the old phrase.
+  song.bypass = true
+  for (let i = 800; i < rack.delayL.length + 4000; i++) process(0)
+  song.bypass = false
+  for (let i = 0; i < 4800; i++) {
+    process(0)
+    assert.ok(Math.abs(rack.left) < 1e-6)
+  }
+})
+
+test('WAV has the requested length, ignores master level and respects track mutes', () => {
+  const song = preset()
+  song.volume = 0
+  const audible = renderLoop(song, [], 24000)
+  assert.ok(new Int16Array(audible, 44).some((v) => Math.abs(v) > 500))
+  assert.equal(song.volume, 0)
   song.tracks.forEach((track) => (track.mute = true))
   const data = renderLoop(song, [], 24000)
   assert.equal(data.byteLength, 44 + 4 * Math.round((24000 * 240) / song.bpm))

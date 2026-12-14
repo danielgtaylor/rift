@@ -31,6 +31,7 @@ import {
   state as s,
   notify,
   mark,
+  wheelEdit,
   changed,
   edit,
   undo,
@@ -52,8 +53,9 @@ import {
   hit,
   finishWriting,
   writerAction,
+  flushAutosave,
 } from './store.ts'
-import { presets, synthCount, clamp, pianoKeys, pct } from './model.ts'
+import { presets, synthCount, clamp, pianoKeys, pct, defaultVolume } from './model.ts'
 import { Scope } from './Visuals.tsx'
 import { Grid, StepEditor } from './Grid.tsx'
 import { Source, Modulators, Effects, clipDrop } from './Panels.tsx'
@@ -73,7 +75,7 @@ function dialog(type: typeof s.dialog) {
   s.routing = null
   notify()
 }
-let prevVolume = 0.78
+let prevVolume = defaultVolume
 function Topbar({ phone }: { phone: boolean }) {
   const song = s.song
   const cycle = (step: number) => {
@@ -128,12 +130,16 @@ function Topbar({ phone }: { phone: boolean }) {
       <div
         className="tempo"
         title="Tempo · Drag or scroll · Double-click to enter BPM"
-        onWheel={(e) => edit(() => (song.bpm = clamp(song.bpm - Math.sign(e.deltaY), 50, 220)))}
+        onWheel={(e) => wheelEdit(song, e, (delta) => (song.bpm = clamp(song.bpm + delta, 50, 220)))}
         onPointerDown={(e) => {
           const init = song.bpm
-          mark()
+          let moved = false
           drag(e, (x, y) => {
-            song.bpm = clamp(Math.round(init + (x - y) / 2), 50, 220)
+            const next = clamp(Math.round(init + (x - y) / 2), 50, 220)
+            if (song.bpm === next) return
+            if (!moved) mark()
+            moved = true
+            song.bpm = next
             changed()
           })
         }}
@@ -151,7 +157,8 @@ function Topbar({ phone }: { phone: boolean }) {
           defaultValue={song.bpm}
           onBlur={(e) => {
             const n = Number(e.target.value)
-            edit(() => (song.bpm = n ? clamp(Math.round(n), 50, 220) : song.bpm))
+            const next = n ? clamp(Math.round(n), 50, 220) : song.bpm
+            if (next !== song.bpm) edit(() => (song.bpm = next))
             e.target.value = String(song.bpm)
           }}
           onKeyDown={(e) => {
@@ -216,7 +223,7 @@ function Volume() {
         title={'Master volume · ' + pct(song.volume)}
         value={song.volume}
         set={(n) => (song.volume = n)}
-        reset={0.78}
+        reset={defaultVolume}
       />
     </div>
   )
@@ -363,11 +370,31 @@ function Dialog({ phone }: { phone: boolean }) {
         </header>
         {library ? (
           <>
-            {s.draft && (
-              <button className="soft draft" onClick={() => load(null)}>
+            {s.drafts.length > 0 && (
+              <button className="soft draft" onClick={() => load(s.drafts[0])}>
                 <Undo2 />
-                Return to draft · {s.draft}
+                Return to draft · {s.drafts[0].name}
               </button>
+            )}
+            {s.drafts.length > 1 && (
+              <details className="older-drafts">
+                <summary>Earlier drafts</summary>
+                {s.drafts.slice(1).map((d) => (
+                  <button key={d.key} onClick={() => load(d)}>
+                    <span>{d.name}</span>
+                    {d.time > 0 && (
+                      <small>
+                        {new Date(d.time).toLocaleString(undefined, {
+                          month: 'short',
+                          day: 'numeric',
+                          hour: 'numeric',
+                          minute: '2-digit',
+                        })}
+                      </small>
+                    )}
+                  </button>
+                ))}
+              </details>
             )}
             {s.library.length > 0 && (
               <>
@@ -449,8 +476,8 @@ function Dialog({ phone }: { phone: boolean }) {
               {s.song.bpm} BPM
             </p>
             <p>
-              Stereo WAV · 48 kHz · 16 bit. Includes rack effects and the current track mix. To capture live
-              playing and Punch FX, choose Live mix beside the red record button.
+              Stereo WAV · 48 kHz · 16 bit. Keeps the track mix and effects even when speakers are muted. To
+              capture live playing and Punch FX, choose Live mix beside the red record button.
             </p>
             <button
               className="primary"
@@ -576,8 +603,15 @@ if (touch) {
 } else {
   window.addEventListener('pointerdown', () => void audio.wake(), { once: true })
 }
+// WebKit may freeze background pages before the autosave timer can run.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) flushAutosave()
+})
+window.addEventListener('pagehide', flushAutosave)
+window.addEventListener('pointerup', flushAutosave)
+window.addEventListener('keyup', flushAutosave)
 window.addEventListener('keydown', (e) => {
-  if (s.take) return
+  if (s.take || e.defaultPrevented) return
   const key = e.key.toLowerCase()
   if (key === 'escape') {
     if (s.writer && !s.dialog && !s.cell && !s.routing) finishWriting()
@@ -599,7 +633,12 @@ window.addEventListener('keydown', (e) => {
     }
     return
   }
-  if (key === ' ') e.preventDefault()
+  // A focused native menu also uses repeated printable keys for type-ahead.
+  if (
+    key === ' ' ||
+    (e.target instanceof HTMLSelectElement && key.length === 1 && (pianoKeys + 'rzxcvb1234[]').includes(key))
+  )
+    e.preventDefault()
   if (e.repeat) return
   if (
     s.writer &&

@@ -193,33 +193,23 @@ export function Keyboard({ octaves = touch ? 2 : 3, controls }: { octaves?: numb
           if (e.button !== 0) return
           e.preventDefault()
           play(e.pointerId, e.nativeEvent.offsetY, e.currentTarget.clientHeight)
-          if (e.pointerType !== 'mouse') {
-            e.currentTarget.setPointerCapture(e.pointerId)
-            return
-          }
-          if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
+          e.currentTarget.setPointerCapture(e.pointerId)
         }}
         onPointerMove={(e) => {
-          if (e.pointerType === 'mouse' || !e.currentTarget.hasPointerCapture(e.pointerId)) return
+          if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
           const id = 'pointer' + e.pointerId
           const key = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('.key')
-          if (!key) return noteOff(id)
+          if (!key) {
+            if (!s.writer || s.audition) noteOff(id)
+            return
+          }
           const next = Number(key.dataset.note)
           if (s.keys.get(id)?.note !== next) {
             const bounds = key.getBoundingClientRect()
             noteOn(next, id, clamp(0.59 + (0.48 * (e.clientY - bounds.top)) / bounds.height, 0.5, 1))
           }
         }}
-        onPointerEnter={(e) => {
-          if (e.buttons === 1 && e.pointerType === 'mouse')
-            play(e.pointerId, e.nativeEvent.offsetY, e.currentTarget.clientHeight)
-        }}
-        onPointerLeave={(e) => {
-          if (e.pointerType === 'mouse') noteOff('pointer' + e.pointerId)
-        }}
-        onLostPointerCapture={(e) => {
-          if (e.pointerType !== 'mouse') noteOff('pointer' + e.pointerId)
-        }}
+        onLostPointerCapture={(e) => noteOff('pointer' + e.pointerId)}
         onPointerUp={(e) => noteOff('pointer' + e.pointerId)}
         onPointerCancel={(e) => noteOff('pointer' + e.pointerId)}
       >

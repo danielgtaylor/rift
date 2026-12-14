@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, type ReactNode, type CSSProperties, type Point
 import { ChevronDown, Power } from 'lucide-react'
 import { clamp, pct } from './model.ts'
 import { destinations, lfoColors, type Lfo } from './modulation.ts'
-import { changed, mark, edit, currentPart, state as s, notify } from './store.ts'
+import { changed, mark, wheelEdit, edit, currentPart, state as s, notify } from './store.ts'
 
 export const tint = (color: string) => ({ '--accent': color }) as CSSProperties
 interface Param {
@@ -49,9 +49,7 @@ export function Knob(p: Param) {
     const pos = clamp(f),
       n = log ? min * (max / min) ** pos : min + (max - min) * pos
     set(p.step ? Math.round(n / p.step) * p.step : n)
-    changed()
   }
-  const wheelTimer = useRef(0)
   return (
     <div
       role="slider"
@@ -68,19 +66,22 @@ export function Knob(p: Param) {
       onPointerDown={(e) => {
         if (e.button !== 0) return
         mark()
-        drag(e, (x, y, ev) => put(fraction + (x - y) / (ev.shiftKey ? 800 : 150)))
+        drag(e, (x, y, ev) => {
+          put(fraction + (x - y) / (ev.shiftKey ? 800 : 150))
+          changed()
+        })
       }}
       onDoubleClick={() => edit(() => set(clamp(reset, min, max)))}
       onWheel={(e) => {
-        if (Date.now() - wheelTimer.current > 300) mark()
-        wheelTimer.current = Date.now()
-        put(fraction - Math.sign(e.deltaY) * (p.step ? p.step / (max - min) : e.shiftKey ? 0.005 : 0.025))
+        const increment = p.step ? p.step / (max - min) : e.shiftKey ? 0.005 : 0.025
+        wheelEdit(e.currentTarget, e, (delta) => put(fraction + delta * increment), p.step ? 40 : 10)
       }}
       onKeyDown={(e) => {
         if (e.key.startsWith('Arrow')) {
           e.preventDefault()
           mark()
           put(fraction + (/Up|Right/.test(e.key) ? 1 : -1) * (p.step ? p.step / (max - min) : 0.02))
+          changed()
         }
       }}
     >

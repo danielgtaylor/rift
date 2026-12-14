@@ -10,6 +10,10 @@ class Room {
   constructor(rate: number) {
     this.buffers = [0.0297, 0.0371, 0.0411, 0.0437].map((t) => new Float32Array(Math.round(t * rate)))
   }
+  reset() {
+    this.taps.fill(0)
+    for (const buffer of this.buffers) buffer.fill(0)
+  }
   process(l: number, r: number, size: number, damp: number) {
     const b = this.buffers,
       p = this.indices,
@@ -54,6 +58,9 @@ export class Rack {
   crushL = 0
   crushR = 0
   gate = 1
+  delayAge = 0
+  chorusAge = 0
+  roomActive = false
   constructor(rate: number) {
     this.rate = rate
     this.chorus = new Float32Array(Math.ceil(rate * 0.05))
@@ -63,9 +70,26 @@ export class Rack {
     this.ringL = new Float32Array(rate * 2)
     this.ringR = new Float32Array(rate * 2)
   }
+  reset() {
+    this.delayAge = this.chorusAge = 0
+    this.room.reset()
+    this.roomActive = false
+    this.ringL.fill(0)
+    this.ringR.fill(0)
+    this.lpf = this.rpf = this.dcL = this.dcR = this.left = this.right = 0
+    this.fromL = this.fromR = 0
+  }
   process(l: number, r: number, s: Song, beat: number, effects: Song['fx']) {
     const frame = this.frame++,
       rate = this.rate
+    // Only read samples written since enabling the effect. No need to clear
+    // five seconds of stereo delay memory on the audio thread at a toggle.
+    if (s.bypass || !effects[1].on) this.chorusAge = 0
+    if (s.bypass || !effects[2].on) this.delayAge = 0
+    if (this.roomActive && (s.bypass || !effects[3].on)) {
+      this.room.reset()
+      this.roomActive = false
+    }
     if (!s.bypass)
       for (let i = 0; i < 5; i++) {
         const id = s.fxOrder[i],
@@ -85,19 +109,25 @@ export class Rack {
           this.chorusPhase += (0.15 + 3 * a) / rate
           const wobble = Math.sin(tau * this.chorusPhase) * b * 0.008
           line[head] = (l + r) * 0.5
-          l += mix * line[(head + n - Math.round(rate * (0.016 + wobble))) % n]
-          r += mix * line[(head + n - Math.round(rate * (0.019 - wobble))) % n]
+          const dl = Math.round(rate * (0.016 + wobble))
+          const dr = Math.round(rate * (0.019 - wobble))
+          if (this.chorusAge >= dl) l += mix * line[(head + n - dl) % n]
+          if (this.chorusAge >= dr) r += mix * line[(head + n - dr) % n]
+          this.chorusAge++
         } else if (id === 2) {
           const n = this.delayL.length,
             head = frame % n
-          const tap = (head + n - Math.round((60 / s.bpm) * rate * (a === 3 ? 0.75 : 2 ** (2 - a)))) % n
-          const x = this.delayL[tap],
-            y = this.delayR[tap]
+          const length = Math.round((60 / s.bpm) * rate * (a === 3 ? 0.75 : 2 ** (2 - a)))
+          const tap = (head + n - length) % n
+          const ready = this.delayAge++ >= length
+          const x = ready ? this.delayL[tap] : 0,
+            y = ready ? this.delayR[tap] : 0
           this.delayL[head] = l + y * b * 0.88
           this.delayR[head] = r + x * b * 0.88
           l += x * mix
           r += y * mix
         } else if (id === 3) {
+          this.roomActive = true
           this.room.process(l, r, a, b)
           const v = this.room.taps
           l += (v[0] + v[2]) * 0.53 * mix

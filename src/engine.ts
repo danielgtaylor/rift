@@ -21,6 +21,8 @@ interface Hit {
   position: number
   velocity: number
   age: number
+  sequenced: boolean
+  cut: number
   key?: { note: number; id: string; gate: number; bend: number; bendStart: number }
 }
 export class Engine {
@@ -36,6 +38,7 @@ export class Engine {
   step = -1
   pattern = 0
   remaining = 0
+  private monitored = 0
   duration = 0
   tick = 0
   beat = 0
@@ -70,7 +73,7 @@ export class Engine {
         this.hits.splice(i, 1)
         continue
       }
-      if (h.key?.id === 'seq' && !audible(song, h.track)) h.key.gate = Math.min(h.age, h.key.gate)
+      if (h.sequenced && !audible(song, h.track)) h.cut = Math.min(h.age, h.cut)
     }
   }
   start() {
@@ -91,7 +94,9 @@ export class Engine {
   }
   pause() {
     this.playing = false
-    this.hits.length = 0
+    this.monitored = 0
+    // As with synth voices, leave manually played pads and keys alone.
+    for (const h of this.hits) if (h.sequenced) h.cut = Math.min(h.age, h.cut)
     this.click = 0
     this.off('seq')
   }
@@ -102,7 +107,9 @@ export class Engine {
     this.silence()
   }
   silence() {
+    this.monitored = 0
     this.hits.length = 0
+    this.rack.reset()
     for (const synth of this.synths) synth.off()
   }
   note(note: number, velocity: number, id: string, gate = Infinity, part = 0, bend = 0, bendStart = 0.5) {
@@ -117,7 +124,7 @@ export class Engine {
       if (h.key?.id === id && h.key.gate === Infinity) h.key.gate = h.age || tapFrames
     }
   }
-  hit(track: number, velocity: number, key?: Hit['key']) {
+  hit(track: number, velocity: number, key?: Hit['key'], sequenced = key?.id === 'seq') {
     const t = this.song.tracks[track],
       data = this.samples[t.sample]
     if (!data) return
@@ -127,9 +134,19 @@ export class Engine {
       data,
       velocity,
       key,
+      sequenced,
+      cut: Infinity,
       position: t.reverse ? t.end * data.length - 1 : t.trim * data.length,
       age: 0,
     })
+  }
+  monitor(track: number, pattern: number, column: number) {
+    // Ignore late messages when the render thread already crossed the boundary.
+    if (!this.playing || column !== (this.step + 1) % 16) return
+    const next = this.song.chain
+      ? patternIndex(this.pattern + (column === 0 && this.step === 15 ? 1 : 0))
+      : this.song.pattern
+    if (pattern === next) this.monitored |= 1 << track
   }
   advance() {
     const s = this.song
@@ -145,7 +162,8 @@ export class Engine {
       const cell = rows[t][this.step]
       if (cell && audible(s, t) && (cell.chance === 1 || Math.random() < cell.chance)) mask |= 1 << t
     }
-    this.mask = mask
+    this.mask = mask & ~this.monitored
+    this.monitored = 0
     if (this.metro && this.step % 4 === 0) {
       this.click = 0.32
       this.clickHz = this.step === 0 ? 1660 : 1140
@@ -170,7 +188,7 @@ export class Engine {
             cell.bend,
             cell.bendStart,
           )
-      else this.hit(t, cell.velocity)
+      else this.hit(t, cell.velocity, undefined, true)
     }
     this.tick++
   }
@@ -221,7 +239,8 @@ export class Engine {
           end = t.end * data.length,
           key = h.key
         // A short fade on key-up avoids cutting the waveform at a nonzero sample.
-        const release = key ? Math.min(1, 1 + (key.gate - h.age) / (rate * 0.008)) : 1
+        const gate = key ? Math.min(key.gate, h.cut) : h.cut
+        const release = gate > h.age ? 1 : 1 + (gate - h.age) / (rate * 0.008)
         if (at < start || at >= end || release <= 0) {
           this.hits.splice(j, 1)
           continue

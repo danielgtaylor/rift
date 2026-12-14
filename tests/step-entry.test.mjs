@@ -2,7 +2,31 @@ import { vary } from '../src/groove.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { makeStep, makeTrack, playsNotes, preset, sampleRoot, setSampleMode, upgradeSong } from '../src/model.ts'
-import { StepEntry, holdSource } from '../src/step-entry.ts'
+import { StepEntry, holdSource, recordPosition } from '../src/step-entry.ts'
+
+test('recording anticipates the next beat including swung notes and chain boundaries', () => {
+  const song = preset()
+  Object.assign(song, { bpm: 120, swing: 0.4, pattern: 2, chain: false })
+  assert.deepEqual(recordPosition(song, 2, -1, 0), { pattern: 2, column: 0 })
+  assert.deepEqual(recordPosition(song, 2, 0, 0.08), { pattern: 2, column: 0 })
+  assert.deepEqual(recordPosition(song, 2, 1, 0.06), { pattern: 2, column: 2 })
+  assert.deepEqual(recordPosition(song, 2, 15, 0.06), { pattern: 2, column: 0 })
+  song.chain = true
+  assert.deepEqual(recordPosition(song, 2, 15, 0.06), { pattern: 3, column: 0 })
+  assert.deepEqual(recordPosition(song, 3, 15, 0.06), { pattern: 0, column: 0 })
+})
+
+test('sliding changes one pitch of a chord and ends Write only on the last release', () => {
+  const cursor = new StepEntry(0)
+  cursor.move(15)
+  let step = cursor.press('one', null, 60, 1)
+  step = cursor.press('two', step, 64, 1)
+  assert.equal(cursor.release('two'), false)
+  step = cursor.press('one', step, 62, 1)
+  assert.deepEqual(step.notes, [62, 64])
+  assert.equal(cursor.column, 15)
+  assert.equal(cursor.release('one'), true)
+})
 
 test('a chord replaces only the pitches and advances on the last release', () => {
   const cursor = new StepEntry(2)
@@ -30,8 +54,8 @@ test('sample entry is pitched, and a late release cannot move a newly selected s
   cursor.release('finger')
   assert.equal(cursor.column, 15)
   cursor.press('finger', null, 65, 1)
-  cursor.release('finger')
-  assert.equal(cursor.column, 0)
+  assert.equal(cursor.release('finger'), true)
+  assert.equal(cursor.column, 15)
 })
 
 test('Hold extends only a neighboring note, never a gap, another hit or a drum one-shot', () => {

@@ -1,5 +1,6 @@
 import { Engine } from './engine.ts'
 declare const sampleRate: number
+declare const currentTime: number
 declare class AudioWorkletProcessor {
   port: MessagePort
 }
@@ -23,7 +24,8 @@ class Instrument extends AudioWorkletProcessor {
     this.port.onmessage = ({ data: m }) => {
       if (!this.engine && m.song) {
         this.engine = new Engine(m.song, sampleRate)
-        this.engine.onStep = (step, pattern, mask) => this.port.postMessage({ step, pattern, mask })
+        this.engine.onStep = (step, pattern, mask) =>
+          this.port.postMessage({ step, pattern, mask, when: currentTime })
       }
       const e = this.engine
       if (!e) return
@@ -55,6 +57,9 @@ class Instrument extends AudioWorkletProcessor {
         case 'hit':
           e.hit(m.track, m.velocity)
           break
+        case 'monitor':
+          e.monitor(m.track, m.pattern, m.column)
+          break
         case 'start':
           e.start()
           break
@@ -63,6 +68,12 @@ class Instrument extends AudioWorkletProcessor {
           break
         case 'resume':
           e.resume()
+          this.port.postMessage({
+            step: e.step,
+            pattern: e.pattern,
+            mask: e.mask,
+            when: currentTime - (e.duration - e.remaining) / sampleRate,
+          })
           break
         case 'stop':
           e.stop()
