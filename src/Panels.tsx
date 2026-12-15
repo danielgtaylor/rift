@@ -1,6 +1,7 @@
+import { tilt } from './motion.ts'
 import { LfoTab } from './Routing.tsx'
 import { effectSlots, lfoColors, filterSlot, envelopeSlot } from './modulation.ts'
-import { synthCount, shapes, guitarWave } from './model.ts'
+import { synthCount, shapes, guitarWave, glitchModes } from './model.ts'
 import { useEffect, useRef, useState } from 'react'
 import {
   AudioLines,
@@ -257,7 +258,7 @@ function Sampler() {
               title={track.name + (track.chromatic ? ' · Chromatic' : ' · One shot') + ' · Drop audio here'}
               onPointerDown={() => {
                 selectTrack(slot)
-                hit(slot)
+                hit(slot, tilt.strike(0.95))
               }}
             >
               <kbd>{'ZXCVB'[i]}</kbd>
@@ -562,6 +563,32 @@ const effects = [
   { icon: Orbit, color: '#b296ff', a: 'Size', b: 'Damping' },
   { icon: SquareActivity, color: '#f588be', a: 'Rate', b: 'Gate' },
 ]
+function GlitchReadout() {
+  const ref = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    let frame = 0
+    function update() {
+      const el = ref.current
+      if (!el) return
+      const cut = audio.visual.glitch || 'Ready'
+      const step = String(audio.visual.glitchStep)
+      if (el.firstElementChild!.textContent !== cut) el.firstElementChild!.textContent = cut
+      if (el.dataset.step !== step) {
+        el.dataset.step = step
+        el.style.setProperty('--slice', step)
+      }
+      frame = requestAnimationFrame(update)
+    }
+    update()
+    return () => cancelAnimationFrame(frame)
+  }, [])
+  return (
+    <span className="glitch-readout" ref={ref}>
+      <span />
+      <i />
+    </span>
+  )
+}
 export function Effects() {
   const song = s.song
   const [detail, show] = useState(-1)
@@ -597,6 +624,19 @@ export function Effects() {
                 {fxNames[detail]}
                 {!fx.on && <small className="bypass-tag">Off</small>}
               </h2>
+              {detail === 4 && (
+                <MenuSelect
+                  label="Glitch style"
+                  list={[...glitchModes]}
+                  index={glitchModes.indexOf(song.glitchMode ?? 'Remix')}
+                  select={(i) =>
+                    edit(() => {
+                      song.glitchMode = glitchModes[i]
+                      fx.on = true
+                    })
+                  }
+                />
+              )}
             </div>
             <div className="knobs">
               {detail === 2 || detail === 4 ? (
@@ -616,15 +656,18 @@ export function Effects() {
               )}
               <Knob
                 slot={effectSlots[detail] + (detail === 2 || detail === 4 ? 1 : 2)}
-                label={b}
+                label={detail === 4 && song.glitchMode !== 'Gate' ? 'Chaos' : b}
                 value={fx.b}
                 set={(n) => (fx.b = n)}
               />
               <Knob slot={effectSlots[detail]} label="Mix" value={fx.mix} set={(n) => mix(detail, n)} />
             </div>
-            <button className="soft" onClick={() => show(-1)}>
-              All effects
-            </button>
+            <div>
+              <button className="soft" onClick={() => show(-1)}>
+                All effects
+              </button>
+              {detail === 4 && song.glitchMode !== 'Gate' && fx.on && !song.bypass && <GlitchReadout />}
+            </div>
           </div>
         ) : (
           song.fxOrder.map((idx, i) => {

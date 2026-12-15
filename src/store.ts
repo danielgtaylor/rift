@@ -1,3 +1,4 @@
+import { tilt } from './motion.ts'
 import { phoneLayout, touch } from './layout.ts'
 import { isClip } from './drums.ts'
 import { useSyncExternalStore } from 'react'
@@ -90,6 +91,9 @@ export function toast(message: string) {
   }, 2600)
 }
 const s = state
+tilt.onBend = (value) => {
+  if (s.keys.size) audio.send('tilt', { value })
+}
 audio.song = s.song
 audio.onError = toast
 let stepStarted = 0
@@ -580,9 +584,10 @@ export function noteOn(note: number, id: string, velocity = 0.84) {
   if (s.take) return
   if (s.keys.has(id)) noteOff(id, !!s.writer && !s.audition)
   const track = selectedTrack()
+  velocity = tilt.strike(velocity)
   s.keys.set(id, { note, down: performance.now(), track })
   if (!playsNotes(s.song.tracks[track])) return hit(track, velocity)
-  audio.send('note', { note, id, velocity, part: track })
+  audio.send('note', { note, id, velocity, part: track, tilt: tilt.bend })
   capture(track, note, velocity, id)
   notify()
 }

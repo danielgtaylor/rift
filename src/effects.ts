@@ -1,4 +1,6 @@
-import { clamp, type Song } from './model.ts'
+import { Punch } from './punch.ts'
+import type { Song } from './model.ts'
+import { Glitch } from './glitch.ts'
 import { tau } from './sound.ts'
 
 const saturate = (x: number) => x / (1 + Math.abs(x))
@@ -35,8 +37,7 @@ class Room {
 export class Rack {
   left = 0
   right = 0
-  punch = -1
-  punchAge = 0
+  punch: Punch
   rate: number
   frame = 0
   chorusPhase = 0
@@ -46,18 +47,13 @@ export class Rack {
   delayL: Float32Array
   delayR: Float32Array
   room: Room
-  ringL: Float32Array
-  ringR: Float32Array
-  ringHead = 0
   dcL = 0
   dcR = 0
   transition = 1
   prior = -1
   fromL = 0
   fromR = 0
-  crushL = 0
-  crushR = 0
-  gate = 1
+  glitch: Glitch
   delayAge = 0
   chorusAge = 0
   roomActive = false
@@ -67,15 +63,15 @@ export class Rack {
     this.delayL = new Float32Array(rate * 5)
     this.delayR = new Float32Array(rate * 5)
     this.room = new Room(rate)
-    this.ringL = new Float32Array(rate * 2)
-    this.ringR = new Float32Array(rate * 2)
+    this.glitch = new Glitch(rate)
+    this.punch = new Punch(rate)
   }
   reset() {
+    this.glitch.reset()
     this.delayAge = this.chorusAge = 0
     this.room.reset()
     this.roomActive = false
-    this.ringL.fill(0)
-    this.ringR.fill(0)
+    this.punch.reset()
     this.lpf = this.rpf = this.dcL = this.dcR = this.left = this.right = 0
     this.fromL = this.fromR = 0
   }
@@ -90,6 +86,7 @@ export class Rack {
       this.room.reset()
       this.roomActive = false
     }
+    if ((s.bypass || !effects[4].on) && this.glitch.cut) this.glitch.reset()
     if (!s.bypass)
       for (let i = 0; i < 5; i++) {
         const id = s.fxOrder[i],
@@ -133,50 +130,20 @@ export class Rack {
           l += (v[0] + v[2]) * 0.53 * mix
           r += (v[1] + v[3]) * 0.53 * mix
         } else {
-          const phase = beat * 2 ** (a - 3)
-          this.gate += ((phase % 1 < b ? 1 : 0) - this.gate) * 0.04
-          const gain = 1 - mix * (1 - this.gate)
-          l *= gain
-          r *= gain
+          this.glitch.process(l, r, beat, s.bpm, fx, s.glitchMode ?? 'Remix')
+          l = this.glitch.left
+          r = this.glitch.right
         }
       }
-    // Freeze the recent slice while stuttering so long holds never overwrite it.
-    const n = this.ringL.length,
-      pos = this.ringHead
-    if (this.punch !== 0) {
-      this.ringL[pos] = l
-      this.ringR[pos] = r
-      this.ringHead = (pos + 1) % n
-    }
-    if (this.punch !== this.prior) {
+    if (this.punch.index !== this.prior) {
       this.fromL = this.left
       this.fromR = this.right
       this.transition = 0
-      this.prior = this.punch
+      this.prior = this.punch.index
     }
-    if (this.punch >= 0) {
-      const age = this.punchAge++
-      if (this.punch === 2) {
-        if (age % 10 === 0) {
-          this.crushL = Math.round(l * 26) / 26
-          this.crushR = Math.round(r * 26) / 26
-        }
-        l = this.crushL
-        r = this.crushR
-      } else {
-        const dur = Math.round((rate * 7.5) / s.bpm)
-        const stutter = age % dur,
-          reverse = age % Math.round(rate * 0.49),
-          tape = clamp(age / (rate * 0.72))
-        const offset =
-          this.punch === 0 ? dur - stutter : this.punch === 1 ? 2 * reverse : Math.round(age * tape * 0.5)
-        const tap = (((pos - offset) % n) + n) % n
-        const gain =
-          this.punch === 3 ? 1 - tape : this.punch === 0 ? Math.min(1, stutter / 65, (dur - stutter) / 65) : 1
-        l = this.ringL[tap] * gain
-        r = this.ringR[tap] * gain
-      }
-    }
+    this.punch.process(l, r, s.bpm)
+    l = this.punch.left
+    r = this.punch.right
     // Remove DC from asymmetric tables, then de-click the punch FX switches.
     this.dcL += (l - this.dcL) * 0.0014
     this.dcR += (r - this.dcR) * 0.0014

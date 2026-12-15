@@ -40,7 +40,11 @@ class Instrument extends AudioWorkletProcessor {
         case 'sample':
           e.samples[m.id] = m.buffer
           break
+        case 'tilt':
+          e.tilt = m.value
+          break
         case 'note':
+          if (m.tilt !== undefined) e.tilt = m.tilt
           e.note(
             m.note,
             m.velocity,
@@ -83,13 +87,14 @@ class Instrument extends AudioWorkletProcessor {
           break
         case 'panic':
           e.silence()
-          e.rack.punch = -1
-          e.bend = 0
+          e.tilt = e.bend = 0
           e.mod = 0
           break
         case 'punch':
-          e.rack.punch = m.index
-          e.rack.punchAge = 0
+          e.rack.punch.press(m.index)
+          break
+        case 'punchMove':
+          e.rack.punch.move(m.index, m.x, m.y)
           break
         case 'mod':
           e.mod = m.value
@@ -124,6 +129,8 @@ class Instrument extends AudioWorkletProcessor {
       }))
       this.port.postMessage({
         display: true,
+        glitch: e.rack.glitch.cut,
+        glitchStep: e.rack.glitch.step,
         heads,
         parts: e.synths.map((synth) => synth.visual()),
       })

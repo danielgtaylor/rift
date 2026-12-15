@@ -151,7 +151,7 @@ export class Synth {
     }
   }
   // Resolve parameters every 16 audio frames, independently of UI refresh.
-  control(p: Patch, track: Track, beat: number, rate: number, bend: number, mod: number) {
+  control(p: Patch, track: Track, beat: number, rate: number, bend: number, mod: number, tilt = 0) {
     this.modulation.update(p.lfos, beat, 16 / rate)
     const m = this.modulation.values,
       f = p.filter,
@@ -164,7 +164,8 @@ export class Synth {
     let peak = 0
     for (const v of this.voices) {
       peak = Math.max(peak, v.level)
-      if (v.bend) {
+      if (v.gate === Infinity) v.pitch = v.frequency * 2 ** (tilt / 12)
+      else if (v.bend) {
         const t = clamp((v.age / Math.max(1, v.gate) - v.bendStart) / (1 - v.bendStart))
         v.glide = v.bend * t * t * (3 - 2 * t)
         v.pitch = v.frequency * 2 ** (v.glide / 12)

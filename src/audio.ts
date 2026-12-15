@@ -30,6 +30,8 @@ export function sampleData(id: number) {
 }
 class Audio {
   visual = {
+    glitch: '',
+    glitchStep:0,
     heads: [] as { track: number; position: number; note?: number }[],
     parts: [] as ReturnType<Synth['visual']>[],
   }

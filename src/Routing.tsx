@@ -9,6 +9,7 @@ const tint = (color: string) => ({ '--accent': color }) as CSSProperties
 
 const dragType = 'rift/lfo'
 export function targetLabel(slot: number) {
+  if (slot === effectSlots[4] + 1 && s.song.glitchMode !== 'Gate') return 'Glitch · Chaos'
   const osc = Math.floor(slot / 5)
   if (slot % 5 < 2 && currentPart().oscs[osc]?.wave === guitarWave) {
     return (osc ? 'B' : 'A') + (slot % 5 ? ' · Gain' : ' · Tone')

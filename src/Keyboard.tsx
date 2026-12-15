@@ -1,4 +1,7 @@
-import { useRef, useEffect, type ReactNode } from 'react'
+import { tilt } from './motion.ts'
+import { createPortal } from 'react-dom'
+import { axes, punchValues } from './punch.ts'
+import { useRef, useEffect, useState, type ReactNode, type PointerEvent } from 'react'
 import { Minus, Plus, Zap, ChevronDown, AudioLines, Activity, Grid2X2, Piano } from 'lucide-react'
 import { audio } from './audio.ts'
 import { touch } from './layout.ts'
@@ -149,9 +152,20 @@ export function Keyboard({ octaves = touch ? 2 : 3, controls }: { octaves?: numb
   useEffect(() => {
     let frame = 0,
       previous: typeof audio.visual | undefined
+    let lastX = NaN,
+      lastY = NaN
     function tick() {
       frame = requestAnimationFrame(tick)
-      if (!piano.current || previous === audio.visual) return
+      if (!piano.current) return
+      if (tilt.status === 'on') {
+        const x = pitched && tilt.range ? tilt.x : 0,
+          y = tilt.velocity ? tilt.y : 0
+        if (x !== lastX) piano.current.style.setProperty('--tilt-pos', 50 - x * 44 + '%')
+        if (y !== lastY) piano.current.style.setProperty('--tilt-width', 32 + y * 20 + 'px')
+        lastX = x
+        lastY = y
+      }
+      if (previous === audio.visual) return
       previous = audio.visual
       const voices = audio.visual.parts[track]?.voices
       const keys = piano.current.children
@@ -164,7 +178,7 @@ export function Keyboard({ octaves = touch ? 2 : 3, controls }: { octaves?: numb
     }
     tick()
     return () => cancelAnimationFrame(frame)
-  }, [offset, track, octaves])
+  }, [offset, track, octaves, pitched])
   let white = 0
   const whiteCount = octaves * 7 + 1
   const keys = Array.from({ length: octaves * 12 + 1 }, (_, i) => {
@@ -242,39 +256,101 @@ export function Keyboard({ octaves = touch ? 2 : 3, controls }: { octaves?: numb
           <Zap />
           Punch FX
           <span className="spacer" />
-          <small>Hold to play</small>
+          <small>Hold + drag ↔ ↕</small>
         </h2>
         <div className="pads">
-          {punchNames.map((p, i) => (
-            <button
-              key={p}
-              title={'Hold ' + (i + 1) + ' · ' + p}
-              style={tint(['#4de8ce', '#91a6ff', '#f78ac8', '#ffab75'][i])}
-              className={s.punch === i ? 'held' : ''}
-              onPointerDown={(e) => {
-                punch(i)
-                e.currentTarget.setPointerCapture(e.pointerId)
-              }}
-              onLostPointerCapture={() => {
-                if (s.punch === i) punch(-1)
-              }}
-            >
-              <kbd>{i + 1}</kbd>
-              <svg
-                viewBox="0 0 38 28"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.1"
-                strokeLinejoin="round"
-                strokeLinecap="round"
-              >
-                <path d={icons[i]} />
-              </svg>
-              {p}
-            </button>
+          {punchNames.map((name, i) => (
+            <PunchPad key={name} i={i} />
           ))}
         </div>
       </section>
     </div>
+  )
+}
+
+function PunchPad({ i }: { i: number }) {
+  const [horizontal, vertical] = axes[i]
+  const color = tint(['#4de8ce', '#91a6ff', '#f78ac8', '#ffab75'][i])
+  const held = s.punch === i
+  const drag = useRef<{ id: number; x: number; y: number } | null>(null)
+  const [point, move] = useState({ x: 0, y: 0, left: 0, top: 0 })
+  const [xLabel, yLabel] = punchValues(i, point.x, point.y)
+  const end = (e: PointerEvent<HTMLButtonElement>) => {
+    if (drag.current?.id !== e.pointerId) return
+    drag.current = null
+    if (s.punch === i) punch(-1)
+  }
+  useEffect(
+    () => () => {
+      if (drag.current && s.punch === i) punch(-1)
+    },
+    [i],
+  )
+  return (
+    <>
+      <button
+        title={'Hold ' + (i + 1) + ' · ' + punchNames[i] + ' · ↔ ' + horizontal + ' · ↕ ' + vertical}
+        style={color}
+        aria-pressed={held}
+        className={held ? 'held' : ''}
+        onPointerDown={(e) => {
+          if (e.button !== 0 || drag.current) return
+          e.preventDefault()
+          const rect = e.currentTarget.getBoundingClientRect()
+          drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY }
+          move({
+            x: 0,
+            y: 0,
+            left: clamp(rect.left + rect.width / 2, 113, innerWidth - 113),
+            top: Math.max(66, rect.top - 10),
+          })
+          e.currentTarget.setPointerCapture(e.pointerId)
+          punch(i)
+        }}
+        onPointerMove={(e) => {
+          const start = drag.current
+          if (!start || start.id !== e.pointerId || s.punch !== i) return
+          // Keep the full range reachable on pads next to a screen edge.
+          const axis = (d: number, space: number) => clamp(d / clamp(space - 8, 16, touch ? 68 : 96), -1, 1)
+          const x = axis(e.clientX - start.x, e.clientX < start.x ? start.x : innerWidth - start.x)
+          const y = axis(start.y - e.clientY, e.clientY < start.y ? start.y : innerHeight - start.y)
+          move((prev) => ({ ...prev, x, y }))
+          audio.send('punchMove', { index: i, x, y })
+        }}
+        onPointerUp={end}
+        onPointerCancel={end}
+        onLostPointerCapture={end}
+      >
+        <svg
+          viewBox="0 0 38 28"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.1"
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        >
+          <path d={icons[i]} />
+        </svg>
+        {punchNames[i]}
+      </button>
+      {held &&
+        drag.current &&
+        createPortal(
+          <div className="punch-meter" style={{ ...color, left: point.left, top: point.top }}>
+            <div className="xy-field">
+              <i style={{ left: 50 + point.x * 46 + '%', top: 50 - point.y * 46 + '%' }} />
+            </div>
+            <div>
+              <span>
+                ↔ {horizontal} <b>{xLabel}</b>
+              </span>
+              <span>
+                ↕ {vertical} <b>{yLabel}</b>
+              </span>
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
   )
 }

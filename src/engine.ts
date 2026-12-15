@@ -23,7 +23,7 @@ interface Hit {
   age: number
   sequenced: boolean
   cut: number
-  key?: { note: number; id: string; gate: number; bend: number; bendStart: number }
+  key?: { note: number; id: string; gate: number; bend: number; bendStart: number; tilt?: number }
 }
 export class Engine {
   rate: number
@@ -43,6 +43,8 @@ export class Engine {
   tick = 0
   beat = 0
   bend = 0
+  tilt = 0
+  private tiltNow = 0
   mod = 0
   click = 0
   clickHz = 0
@@ -108,11 +110,18 @@ export class Engine {
   }
   silence() {
     this.monitored = 0
+    this.tiltNow = 0
     this.hits.length = 0
     this.rack.reset()
     for (const synth of this.synths) synth.off()
   }
   note(note: number, velocity: number, id: string, gate = Infinity, part = 0, bend = 0, bendStart = 0.5) {
+    if (
+      gate === Infinity &&
+      !this.synths.some((s) => s.voices.some((v) => v.gate === Infinity)) &&
+      !this.hits.some((h) => h.key?.gate === Infinity)
+    )
+      this.tiltNow = this.tilt
     if (part < synthCount) this.synths[part].note(note, velocity, id, gate, bend, bendStart, this.rate)
     else this.hit(part, velocity, { note, id, gate, bend, bendStart })
   }
@@ -194,8 +203,9 @@ export class Engine {
   }
   control() {
     const s = this.song
+    this.tiltNow += (this.tilt - this.tiltNow) * 0.045
     for (let t = 0; t < synthCount; t++)
-      this.synths[t].control(s.parts[t], s.tracks[t], this.beat, this.rate, this.bend, this.mod)
+      this.synths[t].control(s.parts[t], s.tracks[t], this.beat, this.rate, this.bend, this.mod, this.tiltNow)
     // FX are on the master bus, with modulation summed from both instruments.
     const a = this.synths[0].modulation.values,
       b = this.synths[1].modulation.values
@@ -252,7 +262,8 @@ export class Engine {
         r += y * (1 + Math.min(0, t.pan))
         let pitch = t.tune
         if (key) {
-          pitch += key.note - sampleRoot + this.bend * 2
+          if (key.gate === Infinity) key.tilt = this.tiltNow
+          pitch += key.note - sampleRoot + this.bend * 2 + (key.tilt ?? 0)
           if (key.bend) {
             const x = clamp((h.age / Math.max(1, key.gate) - key.bendStart) / (1 - key.bendStart))
             pitch += key.bend * x * x * (3 - 2 * x)

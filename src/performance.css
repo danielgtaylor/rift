@@ -1,0 +1,166 @@
+.fxdetail .select {
+  margin-left: 12px;
+  min-width: 6.8em;
+  flex: none;
+}
+.glitch-readout {
+  color: var(--accent);
+  font-weight: 650;
+  margin-left: 1em;
+  display: grid;
+  width: 6em;
+  gap: 5px;
+  text-align: center;
+}
+.pads button {
+  cursor: move;
+  touch-action: none;
+}
+.punch-meter {
+  position: fixed;
+  pointer-events: none;
+  z-index: 100;
+  transform: translate(-50%, -100%);
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  background: #141823fa;
+  border: 1px solid color-mix(in srgb, var(--accent) 50%, #2e3544);
+  color: var(--accent);
+  width: 210px;
+  padding: 8px;
+  font:
+    600 12px/1.7 Inter,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  border-radius: 12px;
+  box-shadow: 0 6px 22px #0007;
+}
+.punch-meter div + div {
+  flex: 1;
+}
+.punch-meter span {
+  display: flex;
+  justify-content: space-between;
+}
+.punch-meter b {
+  color: #fff;
+  font-weight: 600;
+}
+.xy-field {
+  width: 42px;
+  height: 42px;
+  position: relative;
+  border-radius: 6px;
+  background:
+    linear-gradient(#fff3, #fff3) center/1px 100% no-repeat,
+    linear-gradient(#fff3, #fff3) center/100% 1px no-repeat,
+    #090c13;
+  border: 1px solid #424958;
+}
+.xy-field i {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 9px currentColor;
+  width: 7px;
+  height: 7px;
+}
+
+.tilt-settings {
+  color: #edf2ff;
+  padding: 12px 0;
+  border-bottom: 1px solid #2b303e;
+}
+.tilt-settings > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tilt-settings > div + div {
+  margin-top: 12px;
+}
+.tilt-settings .xy-field {
+  color: #68ebcf;
+  flex: none;
+}
+.tilt-settings button[aria-pressed='true'],
+.tilt-on .topbar .menu {
+  color: #68ebcf;
+  background: #68ebcf16;
+}
+.tilt-settings .select {
+  flex: 1;
+}
+.dialog .tilt-settings p {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #aab4c8;
+}
+
+.fxdetail .select,
+.tilt-settings .select {
+  border: 1px solid #3b4250;
+  justify-content: space-between;
+  border-radius: 7px;
+  height: 2.4em;
+  background: #232934;
+  padding-inline: 0.7em;
+}
+.touch .fxdetail .select,
+.touch .tilt-settings .select {
+  min-height: 36px;
+}
+.glitch-readout i {
+  height: 4px;
+  background:
+    linear-gradient(currentColor, currentColor) calc(var(--slice, 0) * 100% / 7) 0/12.5% 100% no-repeat,
+    #ffffff24;
+  mask: linear-gradient(to right, black 79%, transparent 80%) 0 0/12.5% 100%;
+}
+.tilt-on .keys::after {
+  content: '';
+  position: absolute;
+  top: 1px;
+  left: var(--tilt-pos, 50%);
+  transform: translateX(-50%);
+  width: var(--tilt-width, 32px);
+  height: 5px;
+  border-radius: 5px;
+  background: #54f2d3;
+  border: 1px solid #0e5148;
+  box-shadow: 0 1px 5px #081311a6;
+  z-index: 5;
+  pointer-events: none;
+}
+@media (min-width: 390px) and (orientation: portrait), (min-width: 780px) and (orientation: landscape) {
+  .phone .topbar .brand {
+    display: flex;
+  }
+}
+
+@media (min-width: 361px) and (max-width: 430px) {
+  .phone .library button small span {
+    display: none;
+  }
+  .phone .library button:nth-child(2) {
+    font-size: 13px;
+    gap: 3px;
+    padding-inline: 0;
+  }
+  .phone .topbar .brand img {
+    width: 23px;
+  }
+  .phone .topbar {
+    gap: 4px;
+  }
+}
+@media (max-width: 370px) {
+  .tilt-settings .select, .tilt-settings .soft {
+    font-size: 12px;
+    gap: 4px;
+    padding-inline: 6px;
+  }
+}

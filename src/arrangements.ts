@@ -1,3 +1,5 @@
+import type { GlitchMode } from './model.ts'
+
 // Each bar is a playable 16-step pattern. Durations use sixteenths, bends use
 // semitones. Drum lanes read left to right with X accents, x hits and g ghost
 // notes. Digits retrigger within one step.
@@ -22,7 +24,7 @@ export interface Arrangement {
   sounds: number[]
   mix: number[]
   effects: number[]
-  glitch?: { rate: number; gate: number }
+  glitch?: { rate: number; amount: number; mode: GlitchMode }
   bars: [Bar, Bar, Bar, Bar]
 }
 
@@ -164,7 +166,7 @@ export const arrangements: Arrangement[] = [
     sounds: [0, 11, 7, 29, 33],
     mix: [0.35, 0.41, 0.53, 0.39, 0.25, 0.28, 0.38],
     effects: [0.235, 0, 0.042, 0.043, 0.56],
-    glitch: { rate: 6, gate: 0.59 },
+    glitch: { rate: 6, amount: 0.59, mode: 'Shred' },
     bars: [
       {
         lead: [

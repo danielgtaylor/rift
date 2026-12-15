@@ -8,7 +8,18 @@ Rift is a polyphonic wavetable synth, sampler and step sequencer for desktop, ta
 
 ## Play your first loop
 
-Open [Rift](https://danielgtaylor.github.io/rift/) and tap **Play** or press **Space** to start Neon Drift. Hold **1** for a stutter on the next snare, switch to **2** for reverse, and release to drop back into the groove. **3** crushes the sound and **4** slows it to a stop. On a touchscreen, hold the corresponding **Punch FX** pad.
+Open [Rift](https://danielgtaylor.github.io/rift/) and tap **Play** or press **Space** to start Neon Drift. Hold **1** for a stutter on the next snare, switch to **2** for reverse, and release to hear the original beat. **3** crushes the sound and **4** slows it to a stop. You can also hold a **Punch FX** pad and drag with a mouse or finger. Release to drop back into the groove.
+
+| Pad | Drag sideways | Drag up or down |
+| --- | --- | --- |
+| Stutter | Repeat rate | Pitch in semitones |
+| Reverse | Slice length | Playback speed |
+| Crush | Sample hold time | Quantization |
+| Tape Stop | Braking time | Scratch forward or backward, even after it stops |
+
+Open **Effects → Glitch** and try **Remix** for a shifting mix of chops, echoes, crushed hits, chirps, repeats, reversals and tape dives. **Shred** favors cuts and repeats. **Arcade** leans into pitch sweeps. Set **Rate** to choose the beat division and turn up **Chaos** for more extreme changes. **Gate** keeps the original rhythmic on/off effect. Older projects with Glitch enabled open in Gate mode.
+
+On a phone or tablet, open **•••** or **Settings** and tap **Enable tilt**. Hold the device in a comfortable playing position and allow motion access if prompted. Tilt left to bend held synth and chromatic sample notes up, right to bend down. Lean forward before a strike to play louder, back to play softer. The marker above the keys shows bend and velocity. Choose a bend range of ±2, ±7 or ±12 semitones, turn off either gesture, or tap **Recenter**. Tilt is optional for each session and leaves sequencer playback alone. Record **Live mix** to capture the bends. Motion access requires a compatible browser and a secure context.
 
 Open **Projects & demos** to see your saved projects and 16 demos. Each demo loads the entire arrangement and keeps your master volume. **Return to draft** brings back the last unsaved project you left, even after browsing several demos and reopening Rift. **Earlier drafts** lists up to two more. Save a named project with **⌘S** to keep it permanently on this device.
 
@@ -45,7 +56,7 @@ These four presets play all four bars by default. Select A, B, C or D to loop on
 | Groove | Style | BPM | Try this |
 | --- | --- | --- | --- |
 | Ironclad | Metal | 168 | Solo Lead. Shift-scroll a step to try a palm mute below 70% velocity or a ringing power chord above 83%. |
-| Factory Reset | Industrial techno-rock | 134 | Edit Lead → LFO 2 to change the glitch gate and distortion rhythm. Tap the Scrapyard pad to layer more grit. |
+| Factory Reset | Industrial techno-rock | 134 | Edit Lead → LFO 2 to change the glitch intensity and distortion rhythm. Tap the Scrapyard pad to layer more grit. |
 | Rift Hazard | Dubstep | 144 | Follow the roll in B to the drop at C. Loop C and paint Bass → LFO 1 to reshape the growls. |
 | Starfall Sprint | Video game | 162 | Select pattern D and change the final note’s octave bend. |
 

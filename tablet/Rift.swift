@@ -25,6 +25,7 @@ struct Instrument: UIViewControllerRepresentable {
         let view = WKWebView(frame: .zero, configuration: config)
         context.coordinator.presenter = host
         view.navigationDelegate = context.coordinator
+        view.uiDelegate = context.coordinator
         view.isOpaque = false
         view.scrollView.bounces = false
         view.scrollView.contentInsetAdjustmentBehavior = .never
@@ -38,7 +39,7 @@ struct Instrument: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIViewController, context: Context) {}
 
     @MainActor
-    final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
+    final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKUIDelegate {
         weak var presenter: UIViewController?
         // A stable, private origin for IndexedDB and AudioWorklet. WebKit receives
         // the entire response from the app bundle. No connection is made.
@@ -58,6 +59,12 @@ struct Instrument: UIViewControllerRepresentable {
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             decisionHandler(action.request.url == origin ? .allow : .cancel)
+        }
+
+        func webView(_ webView: WKWebView, requestDeviceOrientationAndMotionPermissionFor origin: WKSecurityOrigin,
+                     initiatedByFrame frame: WKFrameInfo, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+            let local = frame.isMainFrame && origin.protocol == "https" && origin.host == self.origin.host
+            decisionHandler(local ? .prompt : .deny)
         }
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,

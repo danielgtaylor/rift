@@ -67,6 +67,8 @@ import './style.css'
 import './tablet.css'
 import './phone.css'
 import './play.css'
+import './performance.css'
+import { TiltSettings } from './Tilt.tsx'
 import { RecordControl, RecordModes, TakeReview } from './Recording.tsx'
 
 function dialog(type: typeof s.dialog) {
@@ -85,8 +87,7 @@ function Topbar({ phone }: { phone: boolean }) {
   return (
     <div className="topbar">
       <div className="brand">
-        <img src={synthIcon} alt="" draggable={false} />
-        <span>RIFT</span>
+        <img src={synthIcon} alt="Rift" draggable={false} />
       </div>
       <div className="sep" />
       <div className="library">
@@ -268,7 +269,7 @@ const shortcuts = touch
       ['Synths & chromatic', 'Tap a step, then play a note or chord'],
       ['Edit steps', 'Tap a step to change its notes or length'],
       ['LFO 1 / 2', 'Use the target menu to assign knobs'],
-      ['Punch FX', 'Hold a pad, then release'],
+      ['Punch FX', 'Hold a pad and drag ↔ ↕'],
       ['Save', 'Projects stay on this device'],
     ]
   : [
@@ -284,7 +285,7 @@ const shortcuts = touch
       ['A W S E D F …', 'Play piano'],
       ['[  ]', 'Shift keyboard octave'],
       ['Z X C V B', 'Trigger samples'],
-      ['1 2 3 4', 'Hold a punch effect'],
+      ['1 2 3 4', 'Hold Punch FX or drag a pad'],
       ['Right-click a step', 'Edit notes, repeats & chance'],
       ['Scroll on a step', 'Pitch or velocity'],
       ['Shift + drag', 'Fine knob adjustment'],
@@ -453,6 +454,7 @@ function Dialog({ phone }: { phone: boolean }) {
         ) : s.dialog === 'help' ? (
           <>
             {phone && <PhoneMenu />}
+            {touch && <TiltSettings />}
             {typeof navigator.requestMIDIAccess === 'function' && (
               <div className="midi">
                 <KeyboardMusic />

@@ -285,7 +285,6 @@
 @media (max-width: 980px) {
   .touch .topbar .sep,
   .touch .scope,
-  .touch .brand img,
   .touch .sequencer header .sep {
     display: none;
   }
@@ -296,8 +295,8 @@
     gap: 4px;
     width: 85px;
   }
-  .touch .brand {
-    font-size: 18px;
+  .touch .brand img {
+    width: 26px;
   }
   .touch .sequencer header {
     gap: 2px;
@@ -386,9 +385,6 @@
   }
 }
 @media (max-width: 810px) {
-  .touch .brand {
-    display: none;
-  }
   .touch .topbar {
     font-size: 13px;
   }

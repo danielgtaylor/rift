@@ -66,6 +66,8 @@ export const patterns = ['A', 'B', 'C', 'D']
 export const pianoKeys = 'awsedftgyhujkolp;'
 export const punchNames = ['Stutter', 'Reverse', 'Crush', 'Tape Stop']
 export const fxNames = ['Distortion', 'Chorus', 'Delay', 'Reverb', 'Glitch']
+export const glitchModes = ['Remix', 'Shred', 'Arcade', 'Gate'] as const
+export type GlitchMode = (typeof glitchModes)[number]
 export const patternIndex = (i: number) => (i >= patterns.length ? 0 : i)
 export const pct = (n: number) => Math.round(n * 100) + '%'
 export const seconds = (n: number) => (n < 1 ? Math.round(n * 1000) + ' ms' : n.toFixed(2) + ' s')
@@ -136,6 +138,7 @@ export interface Song {
   tracks: Track[]
   patterns: Pattern[]
   fxOrder: number[]
+  glitchMode?: GlitchMode
 }
 // Start a one-octave keyboard where it shows the most notes in the current loop.
 // The high C also belongs to the visible range.
@@ -645,12 +648,13 @@ export function preset(index = 0): Song {
     parts: [instrument(p.lead), instrument(p.bass)],
     fx: p.effects.map((mix, i) => ({
       on: mix > 0,
-      mix: mix || 0.3,
-      a: [0.43, 0.22, 3, 0.65, glitch?.rate ?? 4][i],
-      b: [0.54, 0.61, 0.41, 0.55, glitch?.gate ?? 0.5][i],
+      mix: mix || (i === 4 ? 0.7 : 0.3),
+      a: [0.43, 0.22, 3, 0.65, glitch?.rate ?? 5][i],
+      b: [0.54, 0.61, 0.41, 0.55, glitch?.amount ?? 0.65][i],
     })),
     bypass: false,
     fxOrder: [0, 1, 2, 3, 4],
+    glitchMode: glitch?.mode ?? 'Remix',
     tracks,
     patterns: seq,
   }
@@ -659,6 +663,8 @@ export function preset(index = 0): Song {
 type LegacySong = Omit<Song, 'parts'> &
   Pick<Patch, 'oscs' | 'filter' | 'env'> & { lfo: Omit<Lfo, 'seed' | 'routes' | 'steps'> & { target: number } }
 export function upgradeSong(input: Song | LegacySong): Song {
+  // Preserve the sound of older projects that were using the original gate.
+  input.glitchMode ??= input.fx[4].on ? 'Gate' : 'Remix'
   if ('parts' in input) {
     input.tracks.forEach((track, slot) => {
       if (track.chromatic !== undefined) return
