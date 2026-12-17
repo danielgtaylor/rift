@@ -23,6 +23,23 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm run build:web
+      # Pages deploys one site. Pin the tested touch-preview revision so
+      # branch pushes never change the public preview on their own.
+      - name: Check out the touch preview
+        if: github.repository == 'danielgtaylor/rift' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: fe85ca02ed204c039406d2b3408446105e85277f
+          path: touch-preview
+          persist-credentials: false
+      - name: Test and build the isolated preview at /rift/preview/
+        if: github.repository == 'danielgtaylor/rift' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        working-directory: touch-preview
+        run: |
+          npm ci --ignore-scripts
+          npm test
+          VITE_RIFT_PREVIEW=1 npm run build:web
+          mv dist-web ../dist-web/preview
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
