@@ -1258,6 +1258,20 @@ header {
   right: 0;
   border-radius: 0 0 0 4px;
 }
+.sample-graph .reset-trim {
+  position: absolute;
+  left: 50%;
+  top: 5px;
+  transform: translateX(-50%);
+  height: 32px;
+  padding-inline: 10px;
+  border-radius: 6px;
+  border: 1px solid #ffffff40;
+  background: #101722ed;
+  color: #eef4ff;
+  font-weight: 600;
+  font-size: 12px;
+}
 .sample-graph small {
   position: absolute;
   bottom: 5px;
@@ -1303,6 +1317,87 @@ header {
 .hint {
   color: var(--muted);
   font-size: 0.86em;
+}
+.copy-from,
+.copy-to,
+.copy-target small {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.copy-from {
+  color: var(--muted);
+  margin-bottom: 12px;
+}
+.copy-from b,
+.copy-target span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.copy-sample .seg button {
+  flex: 1;
+  height: 34px;
+}
+.copy-sample p {
+  margin: 9px 0;
+  font-size: 0.94em;
+}
+.copy-to {
+  justify-content: space-between;
+}
+.copy-to button {
+  color: var(--aqua);
+  min-height: 34px;
+}
+.copy-target {
+  width: 100%;
+  margin-top: 6px;
+  border: 1px solid #3b414e;
+  border-radius: 8px;
+  padding: 9px 11px;
+  background: #222732;
+  gap: 10px;
+}
+.copy-target:not(:disabled):hover,
+.copy-target[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 10%, #151922);
+  border-color: var(--accent);
+}
+.copy-target b,
+.copy-target i {
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.copy-target span {
+  margin-right: auto;
+  font-weight: 600;
+}
+.copy-target small {
+  color: #b4becf;
+  gap: 4px;
+}
+.copy-target i {
+  width: 19px;
+  height: 19px;
+  background: #131720;
+  border: 1px solid #50596b;
+}
+.copy-target[aria-pressed='true'] i {
+  color: #141922;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.copy-target i svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 3;
 }
 .rec-dot {
   width: 8px;
@@ -1374,10 +1469,48 @@ header {
 .library-dialog {
   width: min(860px, 94vw);
 }
+.project-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.project-actions button.soft {
+  min-height: 42px;
+  padding: 5px;
+  font-size: max(12px, 0.95em);
+}
+.project-actions button:first-child {
+  color: var(--aqua);
+  background: #193534;
+  border-color: #336961;
+}
+.project-actions svg,
+.offline-ready {
+  width: 18px;
+  height: 18px;
+}
+.offline-ready {
+  color: var(--aqua);
+  flex-shrink: 0;
+}
+.preview-info {
+  display: block;
+  margin: 8px 0;
+  color: #bcc4d4;
+}
+.library button small.preview-label {
+  color: #ffc27d;
+}
 .presets {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 9px;
+}
+.presets .demo-roll {
+  width: 100%;
+  height: clamp(20px, 3.5vh, 32px);
+  margin-bottom: 4px;
 }
 .presets button,
 .soft,
@@ -1878,4 +2011,65 @@ body.mapping .knob > * {
   .knob .mapped b {
     font-size: 8px;
   }
+}
+
+.export-options {
+  display: grid;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.export-options p {
+  margin-bottom: 6px;
+}
+.export-row {
+  display: flex;
+  gap: 4px;
+}
+.export-row > button:first-child {
+  flex: 1;
+  text-align: left;
+  gap: 12px;
+  padding: 12px;
+}
+.export-row > button:first-child svg {
+  font-size: 1.2em;
+  color: var(--aqua);
+}
+.export-options span {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.export-options small {
+  display: block;
+  font-size: max(12px, 0.88em);
+  color: #adb7c9;
+  line-height: 1.4;
+  margin-top: 3px;
+}
+.export-row strong {
+  font: 700 12px Space;
+  letter-spacing: 0.05em;
+  color: var(--aqua);
+}
+.export-row button[aria-expanded] {
+  padding: 0 12px;
+}
+.export-row button[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.export-tracks button {
+  width: 100%;
+  padding: 9px 12px;
+  gap: 10px;
+  min-height: 40px;
+  color: #adb7c9;
+  border-bottom: 1px solid var(--line);
+}
+.export-tracks button:hover {
+  background: #ffffff08;
+  color: var(--aqua);
+}
+.export-tracks span {
+  color: var(--ink);
 }

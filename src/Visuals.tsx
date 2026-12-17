@@ -3,9 +3,20 @@ import { instrument, patchNames } from './patches.ts'
 import { RouteButton } from './Routing.tsx'
 import { useEffect, useRef, useState, type PointerEvent as PE } from 'react'
 import { Maximize2, Minimize2, Layers, Activity, ChevronLeft, ChevronRight } from 'lucide-react'
-import { audio } from './audio.ts'
-import { clamp, shapes, filterTypes, guitarWave, type Osc, type Patch } from './model.ts'
+import { audio, rate, sampleData } from './audio.ts'
+import {
+  clamp,
+  shapes,
+  synthCount,
+  filterTypes,
+  celloWave,
+  guitarWave,
+  pianoWave,
+  type Osc,
+  type Patch,
+} from './model.ts'
 import { wave } from './sound.ts'
+import { padTable, padWave } from './wavetable.ts'
 import { state as s, currentPart, mark, changed, edit, notify } from './store.ts'
 import { drag, MenuSelect } from './controls.tsx'
 
@@ -83,6 +94,9 @@ export function Scope() {
 }
 
 function surface(c: CanvasRenderingContext2D, w: number, h: number, osc: Osc, flat: boolean, t: number) {
+  const pad = osc.wave - padWave
+  const source = pad >= 0 ? s.song.tracks[synthCount + pad] : undefined
+  const table = source && padTable(pad, source, sampleData(source.sample), rate)
   const top = 28,
     height = h - top,
     live = s.playing || s.keys.size ? audio.visual.parts[s.part] : undefined,
@@ -105,8 +119,12 @@ function surface(c: CanvasRenderingContext2D, w: number, h: number, osc: Osc, fl
       const x = k / n
       const signal =
         trace && live
-          ? clamp(trace[(live.ampHead + Math.floor(x * (trace.length - 1))) % trace.length] * 1.33, -1.14, 1.14)
-          : wave(osc.wave, x + phase, d, warp)
+          ? clamp(
+              trace[(live.ampHead + Math.floor(x * (trace.length - 1))) % trace.length] * 1.33,
+              -1.14,
+              1.14,
+            )
+          : wave(osc.wave, x + phase, d, warp, table)
       const y = center - signal * amp
       if (k === 0) firstY = y
       p.lineTo(start + width * x, y)
@@ -154,6 +172,7 @@ function surface(c: CanvasRenderingContext2D, w: number, h: number, osc: Osc, fl
 export function Table() {
   const patch = currentPart(),
     osc = patch.oscs[s.osc]
+  const pad = osc.wave - padWave
   const [flat, setFlat] = useState(false)
   const ref = useCanvas((c, w, h, t) => surface(c, w, h, osc, flat, t))
   function start(e: PE) {
@@ -175,29 +194,54 @@ export function Table() {
       s.osc = 0
     })
     if (!s.playing)
-      audio.send('note', { part: s.part, note: s.part ? 36 : 60, id: 'preview', velocity: 0.8, duration: 0.53 })
+      audio.send('note', {
+        part: s.part,
+        note: s.part ? 36 : 60,
+        id: 'preview',
+        velocity: 0.8,
+        duration: 0.53,
+      })
   }
   const cycle = (delta: number) =>
-    selectPatch(((patchIndex < 0 && delta < 0 ? 0 : patchIndex) + delta + patchNames.length) % patchNames.length)
+    selectPatch(
+      ((patchIndex < 0 && delta < 0 ? 0 : patchIndex) + delta + patchNames.length) % patchNames.length,
+    )
   return (
     <div className={'graph surface ' + (s.focus ? 'focus' : '')}>
       <canvas
         ref={ref}
         title={
-          osc.wave === guitarWave
-            ? 'Drag up for tone · Sideways for amp gain · Play softly to palm mute'
-            : 'Drag up for wavetable position · Sideways for warp'
+          pad >= 0
+            ? 'Drag up to scan the linked sample · Sideways for warp'
+            : osc.wave === guitarWave
+              ? 'Drag up for tone · Sideways for amp gain · Play softly to palm mute'
+              : osc.wave === celloWave
+                ? 'Drag up for tone · Sideways for the bite of the bow'
+                : osc.wave === pianoWave
+                  ? 'Drag up for tone · Sideways for felt damping'
+                  : 'Drag up for wavetable position · Sideways for warp'
         }
         onPointerDown={start}
       />
       <div className="overlay">
         <MenuSelect
           label="Wavetable"
-          caption="Wave"
+          caption={pad >= 0 ? 'Pad ' + (pad + 1) : 'Wave'}
+          group={
+            <optgroup label="Sample pads">
+              {s.song.tracks.slice(synthCount).map((t, i) => (
+                <option key={i} value={padWave + i}>
+                  Pad {i + 1} · {t.name}
+                </option>
+              ))}
+            </optgroup>
+          }
           list={shapes}
           index={osc.wave}
           select={(i) => edit(() => (osc.wave = i))}
-        />
+        >
+          {pad >= 0 && s.song.tracks[synthCount + pad].name}
+        </MenuSelect>
         <div className="spacer" />
         <div className="instrument">
           <button onClick={() => cycle(-1)} title={'Previous ' + partName + ' sound'}>
@@ -328,7 +372,8 @@ export function ModGraph() {
         const step = w / l.steps.length
         for (let i = 0; i < l.steps.length; i++) {
           const value = l.steps[i]
-          c.fillStyle = i === Math.floor(((cycle + l.phase) % 1) * l.steps.length) ? color + '63' : color + '28'
+          c.fillStyle =
+            i === Math.floor(((cycle + l.phase) % 1) * l.steps.length) ? color + '63' : color + '28'
           c.fillRect(step * i + 2, top + height * 0.5, step - 4, -value * height * 0.47)
           c.fillStyle = '#aaa3bd'
           c.fillText(String(i + 1), step * (i + 0.5) - 3, h - 6)

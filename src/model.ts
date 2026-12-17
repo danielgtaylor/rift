@@ -1,7 +1,9 @@
 import { arrangements, type Arrangement } from './arrangements.ts'
 import { drumNames } from './drums.ts'
-import { instrument } from './patches.ts'
-import { lfo, type Lfo } from './modulation.ts'
+import { tones } from './tones.ts'
+import { defaultPads } from './pads.ts'
+import { instrument, patchNames } from './patches.ts'
+import { lfo, type Lfo, type ModSource } from './modulation.ts'
 export const clamp = (x: number, min = 0, max = 1) => Math.max(min, Math.min(max, x))
 export const colors = ['#47ead2', '#71c6ff', '#ff8279', '#ffb562', '#f3d76b', '#b597ff', '#f388c7']
 export const shapes = [
@@ -25,8 +27,12 @@ export const shapes = [
   'Bit Triangle',
   'Amp Stack',
   'Shred FM',
+  'Upright Piano',
+  'Solo Cello',
 ]
 export const guitarWave = 18
+export const pianoWave = 20
+export const celloWave = 21
 export const filterTypes = ['Low Pass 12', 'Low Pass 24', 'High Pass', 'Band Pass', 'Notch']
 export const divisions = ['2 bars', '1 bar', '1/2', '1/4', '1/8', '1/16', '1/32']
 export const notes = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B']
@@ -55,6 +61,7 @@ export const sampleNames: Record<number, string> = {
     'Laser',
   ],
   ...drumNames,
+  ...tones,
 }
 export const sampleIds = Object.keys(sampleNames).map(Number)
 export const sampleLabels = sampleIds.map((id) => sampleNames[id])
@@ -64,7 +71,6 @@ export const defaultVolume = 0.78
 export const trackCount = synthCount + 5
 export const patterns = ['A', 'B', 'C', 'D']
 export const pianoKeys = 'awsedftgyhujkolp;'
-export const punchNames = ['Stutter', 'Reverse', 'Crush', 'Tape Stop']
 export const fxNames = ['Distortion', 'Chorus', 'Delay', 'Reverb', 'Glitch']
 export const glitchModes = ['Remix', 'Shred', 'Arcade', 'Gate'] as const
 export type GlitchMode = (typeof glitchModes)[number]
@@ -86,8 +92,11 @@ export interface Osc {
   detune: number
   level: number
 }
+// Times are fractions of the shared note gate. Each chord tone has its own curve.
+export type PressureCurve = [time: number, value: number][]
 export interface Step {
   notes: number[]
+  aftertouch?: (PressureCurve | null)[]
   // Older projects could mix one-shots and notes on a single pad.
   sampleKeys?: boolean
   velocity: number
@@ -99,6 +108,8 @@ export interface Step {
 }
 export type Pattern = (Step | null)[][]
 export interface Track {
+  rack: RackSettings
+  aftertouch: ModSource
   name: string
   sample: number
   chromatic: boolean
@@ -125,6 +136,23 @@ export interface Patch {
   env: { attack: number; decay: number; sustain: number; release: number }
   lfos: Lfo[]
 }
+export const driveModes = ['Classic', 'Fold', 'Growl'] as const
+export interface RackSettings {
+  fx: Effect[]
+  bypass: boolean
+  fxOrder: number[]
+  glitchMode?: GlitchMode
+  driveMode?: (typeof driveModes)[number]
+}
+// A complete pad state at a fractional step within a pattern. -1 releases the pad.
+export interface PunchEvent {
+  at: number
+  index: number
+  x: number
+  y: number
+  mix: number
+  press?: boolean
+}
 export interface Song {
   name: string
   bpm: number
@@ -133,25 +161,24 @@ export interface Song {
   pattern: number
   chain: boolean
   parts: Patch[]
-  fx: Effect[]
-  bypass: boolean
   tracks: Track[]
   patterns: Pattern[]
-  fxOrder: number[]
-  glitchMode?: GlitchMode
+  pads: number[]
+  punches?: PunchEvent[][]
 }
-// Start a one-octave keyboard where it shows the most notes in the current loop.
-// The high C also belongs to the visible range.
-export function keyboardOctave(song: Song, part: number) {
+// Fit the current loop to the visible keys, including the high C.
+export function keyboardOctave(song: Song, part: number, octaves = 1) {
   const bars = song.chain ? song.patterns : [song.patterns[song.pattern]]
   const notes = bars.flatMap((bar) => bar[part].flatMap((cell) => cell?.notes ?? []))
   const score = (octave: number) => {
     const low = (octave + 1) * 12
-    return notes.filter((n) => n >= low && n <= low + 12).length
+    return notes.filter((n) => n >= low && n <= low + 12 * octaves).length
   }
-  let best = part === 0 ? 4 : 2
+  const home = part === 0 ? (octaves === 1 ? 4 : 3) : 2
+  let best = home
   for (let octave = 0; octave <= 6; octave++) {
-    if (score(octave) > score(best)) best = octave
+    const gain = score(octave) - score(best)
+    if (gain > 0 || (gain === 0 && Math.abs(octave - home) < Math.abs(best - home))) best = octave
   }
   return best
 }
@@ -166,7 +193,23 @@ export const makeStep = (note = sampleRoot, velocity = 0.86): Step => ({
   repeats: 1,
 })
 export const emptyPattern = (): Pattern => Array.from({ length: trackCount }, () => Array(16).fill(null))
+function makeRack(): RackSettings {
+  return {
+    fxOrder: [0, 1, 2, 3, 4],
+    bypass: false,
+    glitchMode: 'Remix',
+    fx: [0.43, 0.22, 3, 0.65, 5].map((a, i) => ({
+      on: false,
+      a,
+      b: [0.54, 0.61, 0.41, 0.55, 0.65][i],
+      mix: i === 4 ? 0.7 : 0.3,
+    })),
+  }
+}
+export const hasEffects = (rack: RackSettings) => !rack.bypass && rack.fx.some((f) => f.on)
 export const makeTrack = (sample: number): Track => ({
+  rack: makeRack(),
+  aftertouch: { on: true, routes: [] },
   sample,
   chromatic: false,
   name: sample < 0 ? 'Synth' : sampleNames[sample],
@@ -181,6 +224,23 @@ export const makeTrack = (sample: number): Track => ({
 })
 export const playsNotes = (track: Track, step?: Step) =>
   track.sample < 0 || (track.chromatic && step?.sampleKeys !== false)
+
+// The new pad owns its rack and modulation. Mute, solo and the sequence
+// belong to the destination lane, even when its playing mode changes.
+export function copyPadSound(song: Song, from: number, to: number, sample: number, settings: boolean) {
+  const source = song.tracks[from]
+  const target = song.tracks[to]
+  if (!settings) {
+    target.sample = sample
+    return
+  }
+  let name = source.name
+  for (let n = 2; song.tracks.some((track) => track !== target && track.name === name); n++) {
+    const suffix = ' ' + n
+    name = source.name.slice(0, 20 - suffix.length).trimEnd() + suffix
+  }
+  song.tracks[to] = { ...structuredClone(source), name, sample, mute: target.mute, solo: target.solo }
+}
 
 export function setSampleMode(song: Song, slot: number, chromatic: boolean) {
   song.tracks[slot].chromatic = chromatic
@@ -214,459 +274,150 @@ export function gateSteps(song: Song, start: number, duration: number) {
   return clamp(pairs * 2 + fraction, 0.0625, 16)
 }
 
-type EventNote = [step: number, pitch: number | number[], length: number, bend?: number]
-interface Groove {
-  name: string
-  type: string
-  bpm: number
-  kit: number
-  swing: number
-  lead: number
-  bass: number
-  melody: EventNote[]
-  low: EventNote[]
-  effects: number[]
-}
-const grooves: Groove[] = [
-  {
-    name: 'Neon Drift',
-    type: 'Pluck',
-    bpm: 118,
-    kit: 0,
-    swing: 0.08,
-    lead: 0,
-    bass: 12,
-    melody: [
-      [0, 60, 1.5],
-      [3, 67, 0.7],
-      [6, 72, 1.35],
-      [8, 70, 1.5],
-      [10, 67, 0.8],
-      [13, 63, 0.55],
-      [14, 67, 1.7, 5],
-    ],
-    low: [
-      [0, 36, 3.5],
-      [5, 36, 0.8],
-      [7, 43, 1],
-      [8, 32, 3],
-      [12, 34, 3.5, 2],
-    ],
-    effects: [0, 0.24, 0.18, 0.25, 0],
-  },
-  {
-    name: 'Velvet Haze',
-    type: 'Strings',
-    bpm: 82,
-    kit: 2,
-    swing: 0.2,
-    lead: 1,
-    bass: 16,
-    melody: [
-      [0, [57, 60, 64, 71], 7.6],
-      [8, [53, 57, 60, 64], 7.8],
-    ],
-    low: [
-      [0, 33, 2],
-      [3, 40, 1],
-      [6, 45, 1.5],
-      [8, 29, 2],
-      [11, 36, 1.25],
-      [14, 31, 1.5],
-    ],
-    effects: [0, 0.41, 0.07, 0.36, 0],
-  },
-  {
-    name: 'Chrome Teeth',
-    type: 'Acid',
-    bpm: 136,
-    kit: 0,
-    swing: 0,
-    lead: 2,
-    bass: 13,
-    melody: [
-      [1, 50, 0.32],
-      [2, 62, 0.5],
-      [4, 50, 2, 12],
-      [7, 57, 0.32],
-      [9, 50, 0.45],
-      [10, 60, 0.7],
-      [12, 53, 1.9, 4],
-      [14, 65, 0.5],
-      [15, 60, 0.38],
-    ],
-    low: [
-      [0, 38, 1.7],
-      [3, 38, 1.6],
-      [6, 38, 1.6],
-      [8, 36, 2.5],
-      [11, 36, 0.6],
-      [12, 34, 3.6],
-    ],
-    effects: [0.16, 0, 0.19, 0.07, 0],
-  },
-  {
-    name: 'Glass Garden',
-    type: 'Bells',
-    bpm: 104,
-    kit: 4,
-    swing: 0.04,
-    lead: 3,
-    bass: 8,
-    melody: [
-      [0, 76, 2.2],
-      [3, 71, 1.5],
-      [5, 79, 2],
-      [9, 74, 2.8],
-      [14, 71, 1.6],
-    ],
-    low: [
-      [0, 40, 3],
-      [4, 47, 2],
-      [6, 52, 1],
-      [8, 36, 4],
-      [12, 43, 1],
-      [14, 47, 1],
-    ],
-    effects: [0, 0.09, 0.24, 0.4, 0],
-  },
-  {
-    name: 'After Hours',
-    type: 'Brass',
-    bpm: 125,
-    kit: 0,
-    swing: 0.13,
-    lead: 4,
-    bass: 6,
-    melody: [
-      [0, 62, 2.85],
-      [3, 69, 0.65],
-      [5, 74, 2.6, -2],
-      [8, 72, 3.8],
-      [13, 65, 0.5],
-      [14, 67, 1.7, 2],
-    ],
-    low: [
-      [2, 38, 1.38],
-      [6, 38, 1.5],
-      [10, 36, 1.4],
-      [14, 36, 1.45],
-    ],
-    effects: [0, 0.16, 0.18, 0.17, 0],
-  },
-  {
-    name: 'Circuit Break',
-    type: 'Chiptune',
-    bpm: 154,
-    kit: 3,
-    swing: 0,
-    lead: 5,
-    bass: 14,
-    melody: [
-      [0, 65, 0.56],
-      [1, 72, 0.6],
-      [2, 77, 0.48],
-      [3, 80, 0.7],
-      [5, 75, 0.9],
-      [6, 77, 1.8, -12],
-      [8, 68, 0.38],
-      [10, 72, 0.5],
-      [11, 75, 0.41],
-      [12, 80, 2.8, -5],
-      [15, 72, 0.5],
-    ],
-    low: [
-      [0, 29, 3],
-      [4, 41, 1],
-      [6, 29, 2],
-      [8, 32, 1.5],
-      [10, 32, 3],
-      [14, 36, 1.6],
-    ],
-    effects: [0.1, 0, 0, 0.08, 0.6],
-  },
-  {
-    name: 'Pocket Rocket',
-    type: 'Funk',
-    bpm: 97,
-    kit: 1,
-    swing: 0.26,
-    lead: 9,
-    bass: 6,
-    melody: [
-      [2, [57, 60, 64], 0.64],
-      [5, [60, 64, 67], 1.35],
-      [10, [55, 59, 62], 0.7],
-      [13, [59, 62, 65], 1.5],
-    ],
-    low: [
-      [0, 33, 1.25],
-      [3, 33, 0.83],
-      [5, 45, 0.6],
-      [6, 33, 1.4],
-      [9, 31, 2.1],
-      [12, 43, 0.6],
-      [14, 36, 1.1, -3],
-    ],
-    effects: [0, 0.13, 0, 0.1, 0],
-  },
-  {
-    name: 'Lunar Choir',
-    type: 'Ambient',
-    bpm: 72,
-    kit: 4,
-    swing: 0,
-    lead: 7,
-    bass: 1,
-    melody: [
-      [0, [60, 67, 74], 15.8],
-      [5, 79, 5.4],
-      [12, 77, 3.4, -2],
-    ],
-    low: [
-      [0, 36, 7.6],
-      [8, 32, 7.6],
-    ],
-    effects: [0, 0.3, 0.22, 0.45, 0],
-  },
-  {
-    name: 'Cedar Trail',
-    type: 'Acoustic',
-    bpm: 112,
-    kit: 2,
-    swing: 0.12,
-    lead: 8,
-    bass: 16,
-    melody: [
-      [0, 57, 2],
-      [2, 64, 1.1],
-      [3, 69, 2],
-      [6, 72, 1.5],
-      [8, 55, 1.9],
-      [10, 62, 1],
-      [11, 67, 1.9],
-      [14, 71, 1.7],
-    ],
-    low: [
-      [0, 33, 3],
-      [5, 40, 2.4],
-      [8, 31, 2.5],
-      [13, 38, 2.4],
-    ],
-    effects: [0, 0, 0, 0.18, 0],
-  },
-  {
-    name: 'Porch Light',
-    type: 'Electric piano',
-    bpm: 78,
-    kit: 2,
-    swing: 0.3,
-    lead: 10,
-    bass: 12,
-    melody: [
-      [0, [55, 59, 62, 66], 4.45],
-      [6, [59, 62, 66], 1],
-      [8, [52, 55, 59, 62], 4.6],
-      [14, [57, 62, 66], 1.15],
-    ],
-    low: [
-      [0, 31, 4.9],
-      [6, 38, 1.25],
-      [8, 28, 4.5],
-      [13, 33, 2.6, 5],
-    ],
-    effects: [0, 0.29, 0, 0.16, 0],
-  },
-  {
-    name: 'Koi Pond',
-    type: 'Woodwind',
-    bpm: 91,
-    kit: 4,
-    swing: 0.09,
-    lead: 11,
-    bass: 8,
-    melody: [
-      [0, 74, 3.5, -2],
-      [4, 69, 1.6],
-      [7, 67, 2],
-      [9, 69, 4.4, 3],
-      [14, 65, 1.45],
-    ],
-    low: [
-      [0, 38, 3],
-      [4, 45, 2],
-      [7, 50, 1],
-      [8, 41, 4.5],
-      [13, 36, 2.3],
-    ],
-    effects: [0, 0.11, 0.21, 0.34, 0],
-  },
-  {
-    name: 'Half Speed',
-    type: 'Trap',
-    bpm: 144,
-    kit: 5,
-    swing: 0.02,
-    lead: 17,
-    bass: 15,
-    melody: [
-      [0, 68, 1.9],
-      [3, 75, 0.85],
-      [6, 80, 0.35],
-      [7, 79, 0.43],
-      [10, 70, 2],
-      [14, 75, 1.35],
-    ],
-    low: [
-      [0, 32, 5],
-      [6, 32, 2, 12],
-      [8, 35, 3.9],
-      [12, 39, 3.8, -7],
-    ],
-    effects: [0.07, 0, 0.07, 0.22, 0],
-  },
-]
-const kits = [
-  {
-    sounds: [0, 1, 2, 3, 4],
-    beats: ['x...x...x...x...', '....x.......x...', 'x.x.x.x.x.x.x.xx', '....x.......x...', '...x......x..x..'],
-  },
-  {
-    sounds: [5, 6, 7, 8, 9],
-    beats: ['x..x..x.x.....x.', '....x.......x..x', '..x...x...x...x.', '....x.......x...', '...x...x...x.x..'],
-  },
-  {
-    sounds: [10, 11, 12, 13, 14],
-    beats: ['x.....x...x.....', '....x.......x...', 'x.x.x.x.x.x.x.x.', '......x......x..', '...x.......x...x'],
-  },
-  {
-    sounds: [0, 11, 12, 16, 19],
-    beats: ['x.....x.x.x..x..', '....x..x....x..x', 'x.xxx.x.xxx.x.xx', '..x......x......', '...x..........x.'],
-  },
-  {
-    sounds: [10, 6, 12, 13, 14],
-    beats: ['x.........x.....', '........x.......', '..x...x.....x...', '.....x..........', '..............x.'],
-  },
-  {
-    sounds: [0, 1, 2, 8, 7],
-    beats: ['x.....x.....x...', '........x.......', 'x.x.x.xxx.x.x.xx', '........x.......', '...x.........x..'],
-  },
-]
-export const presets: (Groove | Arrangement)[] = [...grooves, ...arrangements]
-export const firstArrangement = grooves.length
+export const presets = arrangements
 
-function arrange(p: Arrangement) {
-  return p.bars.map((bar) => {
-    const rows = emptyPattern()
-    ;[bar.lead, bar.bass].forEach((notes, t) => {
-      for (const [k, pitch, gate, bend = 0, repeats = 1, expression] of notes) {
-        rows[t][k] = {
-          ...makeStep(pitch, k % 4 === 0 ? 0.98 : k % 2 === 0 ? 0.86 : 0.74),
-          gate,
-          bend,
-          repeats,
-          ...expression,
-        }
-      }
-    })
-    bar.drums.forEach((lane, t) => {
-      for (let k = 0; k < lane.length; k++) {
-        const mark = lane[k]
-        if (mark === '.') continue
-        const step = makeStep(sampleRoot, mark === 'X' ? 0.97 : mark === 'g' ? 0.35 : 0.73)
-        if (mark >= '2' && mark <= '4') step.repeats = Number(mark)
-        rows[t + synthCount][k] = step
-      }
-    })
-    return rows
-  })
+function playLine(row: Pattern[number], line: Arrangement['bars'][number][0]) {
+  for (const [at, pitch, gate, velocity = 0.83, bend = 0, pressure = 0, repeats = 1] of line) {
+    const notes = Array.isArray(pitch) ? [...pitch] : [pitch]
+    const cell = { ...makeStep(notes[0], velocity), notes, gate, bend, repeats }
+    if (pressure) {
+      // Stagger the fingers of a chord. Each curve stays editable on its own.
+      cell.aftertouch = notes.map((_, i) => [
+        [0, 0.05 * pressure],
+        [0.13 + i * 0.04, 0.32 * pressure],
+        [0.27 + i * 0.04, 0.72 * pressure],
+        [0.43 + i * 0.04, pressure],
+        [0.63 + i * 0.03, 0.88 * pressure],
+        [0.79 + i * 0.02, 0.58 * pressure],
+        [0.93, 0.18 * pressure],
+      ])
+    }
+    row[at] = cell
+  }
 }
 
-function classic(p: Groove) {
-  const kit = kits[p.kit]
-  const seq = patterns.map((_, i) => {
-    const rows = emptyPattern()
-    ;[p.melody, p.low].forEach((events, t) =>
-      events.forEach(([k, n, gate, bend = 0]) => {
-        const shift = i === 1 && k >= 8 ? 5 : i === 2 ? -5 : i === 3 && k >= 6 ? 7 : 0
-        const notes = (Array.isArray(n) ? n : [n]).map((v) => v + shift)
-        rows[t][k] = { ...makeStep(notes[0], k % 4 === 0 ? 0.92 : 0.78), notes, gate, bend }
-      }),
-    )
-    kit.beats.forEach((str, t) =>
-      [...str].forEach((mark, k) => {
-        if (mark === 'x')
-          rows[t + synthCount][k] = makeStep(
-            sampleRoot,
-            t === 2 ? (k % 4 === 2 ? 0.8 : 0.46) : k % 4 === 0 ? 0.93 : 0.69,
-          )
-      }),
-    )
-    if (p.kit === 5) rows[4][14]!.repeats = 3
-    if (i === 1) rows[6][15] = makeStep(sampleRoot, 0.58)
-    if (i === 2) rows[2][12] = null
-    if (i === 3) rows[3][14] = { ...makeStep(), repeats: 3 }
-    return rows
+function arrange([lead, bass, sample, drums]: Arrangement['bars'][number]) {
+  const rows = emptyPattern()
+  playLine(rows[0], lead)
+  playLine(rows[1], bass)
+  playLine(rows[6], sample)
+  drums.forEach((lane, t) => {
+    if (typeof lane !== 'string') {
+      playLine(rows[t + 2], lane)
+      return
+    }
+    const hits = lane.replaceAll(' ', '')
+    for (let i = 0; i < hits.length; i++) {
+      const c = hits[i]
+      if (c === '.') continue
+      const cell = makeStep(sampleRoot, c === 'X' ? 0.97 : c === 'g' ? 0.31 : i % 2 ? 0.59 : 0.74)
+      if (c >= '2' && c <= '4') cell.repeats = Number(c)
+      rows[t + 2][i] = cell
+    }
   })
-  const tracks = [-1, -1, ...kit.sounds].map(makeTrack)
-  const mix = [0.69, 0.57, 0.67, 0.61, 0.48, 0.51, 0.49]
-  tracks.forEach((track, i) => (track.volume = mix[i]))
-  // Set levels for sparse acoustic arrangements and the higher-energy bass sounds.
-  if (p.kit === 4) {
-    tracks.slice(2).forEach((t) => (t.volume *= 0.72))
-    tracks[0].volume = 0.89
-    tracks[1].volume = 0.71
+  return rows
+}
+
+function performance(p: Arrangement) {
+  const lanes: PunchEvent[][] = patterns.map(() => [])
+  for (const [bar, pad, start, end, from, to] of p.sweeps) {
+    const lane = lanes[bar]
+    const count = Math.max(2, Math.ceil((end - start) * 6))
+    for (let k = 0; k <= count; k++) {
+      const t = k / count
+      const blend = t * t * (3 - 2 * t)
+      const axis = (i: number) => from[i] + (to[i] - from[i]) * blend
+      lane.push({
+        at: start + (end - start) * t * 0.96,
+        index: p.pads[pad - 1],
+        press: k === 0,
+        x: axis(0),
+        y: axis(1),
+        mix: axis(2),
+      })
+    }
+    if (end < 16) lane.push({ at: end, index: -1, x: 0, y: 0, mix: 1 })
   }
-  if (p.lead === 5 || p.lead === 17) {
-    tracks[0].volume = 0.94
-    tracks[1].volume = 0.4
+  return lanes
+}
+
+// Start with Sunroof's playable instruments and a single looping, empty bar.
+export function newBeat(saved: readonly string[] = []): Song {
+  let name = 'New beat'
+  for (let i = 2; saved.includes(name); i++) name = 'New beat ' + i
+  return {
+    ...preset(),
+    name,
+    chain: false,
+    bpm: 120,
+    swing: 0,
+    patterns: patterns.map(emptyPattern),
+    punches: patterns.map(() => []),
   }
-  if (p.lead === 2) {
-    tracks[0].volume = 0.61
-    tracks[1].volume = 0.48
-  }
-  if (p.lead === 9) tracks[0].volume = 0.87
-  return { tracks, seq }
 }
 
 export function preset(index = 0): Song {
   const p = presets[index]
-  const glitch = 'bars' in p ? p.glitch : undefined
-  const { tracks, seq } =
-    'bars' in p
-      ? { tracks: [-1, -1, ...p.sounds].map((id, i) => ({ ...makeTrack(id), volume: p.mix[i] })), seq: arrange(p) }
-      : classic(p)
-  tracks[0].name = 'Lead'
-  tracks[1].name = 'Bass'
+  const [lead, bass, pad5, pad4 = []] = p.pressure
+  const routes = [lead, bass, [], [], [], pad4, pad5]
+  const fourthPadPitched = p.bars.some(([, , , kit]) => Array.isArray(kit[3]))
+  const tracks = p.layers.map(([sound, volume, pan, ...inserts], i) => {
+    const track =
+      typeof sound === 'object'
+        ? { ...makeTrack(sound.sample), ...sound }
+        : makeTrack(typeof sound === 'string' ? -1 : sound)
+    if (i < synthCount) track.name = i === 0 ? 'Lead' : 'Bass'
+    track.chromatic = i === 6 || (i === 5 && fourthPadPitched)
+    track.volume = volume
+    track.pan = pan
+    track.aftertouch.routes = routes[i].map(([slot, amount]) => ({ slot, amount }))
+    const rack = track.rack
+    // Put enabled inserts in score order. Disabled slots remain available for editing.
+    const order = inserts.map((ins) => ins.slot)
+    rack.fxOrder = [...order, ...rack.fxOrder.filter((slot) => !order.includes(slot))]
+    for (const { slot, mix, a, b, mode, glitch } of inserts) {
+      rack.fx[slot] = { on: true, mix, a, b }
+      if (mode) rack.driveMode = mode
+      if (glitch) rack.glitchMode = glitch
+    }
+    return track
+  })
   return {
     name: p.name,
     bpm: p.bpm,
     swing: p.swing,
     volume: defaultVolume,
     pattern: 0,
-    chain: 'bars' in p,
-    parts: [instrument(p.lead), instrument(p.bass)],
-    fx: p.effects.map((mix, i) => ({
-      on: mix > 0,
-      mix: mix || (i === 4 ? 0.7 : 0.3),
-      a: [0.43, 0.22, 3, 0.65, glitch?.rate ?? 5][i],
-      b: [0.54, 0.61, 0.41, 0.55, glitch?.amount ?? 0.65][i],
-    })),
-    bypass: false,
-    fxOrder: [0, 1, 2, 3, 4],
-    glitchMode: glitch?.mode ?? 'Remix',
+    chain: true,
+    parts: [instrument(patchNames.indexOf(p.layers[0][0])), instrument(patchNames.indexOf(p.layers[1][0]))],
     tracks,
-    patterns: seq,
+    patterns: p.bars.map(arrange),
+    pads: [...p.pads],
+    punches: performance(p),
   }
 }
 
 type LegacySong = Omit<Song, 'parts'> &
-  Pick<Patch, 'oscs' | 'filter' | 'env'> & { lfo: Omit<Lfo, 'seed' | 'routes' | 'steps'> & { target: number } }
-export function upgradeSong(input: Song | LegacySong): Song {
-  // Preserve the sound of older projects that were using the original gate.
-  input.glitchMode ??= input.fx[4].on ? 'Gate' : 'Remix'
+  Pick<Patch, 'oscs' | 'filter' | 'env'> & {
+    lfo: Omit<Lfo, 'seed' | 'routes' | 'steps'> & { target: number }
+  }
+export function upgradeSong(input: (Song | LegacySong) & Partial<RackSettings>): Song {
   if ('parts' in input) {
-    input.tracks.forEach((track, slot) => {
+    // Flatten the former shared settings once. Every lane owns its knobs,
+    // ordering, bypass and modulation, including after a project reload.
+    const { fx, fxOrder, bypass, glitchMode, ...song } = input
+    song.pads ??= [...defaultPads]
+    song.tracks.forEach((track, slot) => {
+      track.rack ??=
+        fx && fxOrder
+          ? {
+              fx: fx.map((f) => ({ ...f })),
+              fxOrder: [...fxOrder],
+              bypass: !!bypass,
+              glitchMode: glitchMode ?? (fx[4].on ? 'Gate' : 'Remix'),
+            }
+          : makeRack()
+      track.aftertouch ??= { on: true, routes: [] }
       if (track.chromatic !== undefined) return
       track.chromatic = false
       if (slot < synthCount) return
@@ -680,7 +431,7 @@ export function upgradeSong(input: Song | LegacySong): Song {
         else delete step.sampleKeys
       }
     })
-    return input
+    return song
   }
   const { oscs, env, filter, lfo: old, ...song } = input
   const first = { ...lfo([10, 0, 18, 19][old.target]), ...old }
@@ -695,5 +446,5 @@ export function upgradeSong(input: Song | LegacySong): Song {
     ...rows.map((row) => row.map((cell) => cell && { ...cell, bend: 0, bendStart: 0.5 })),
   ])
   for (const pattern of patterns) pattern.splice(1, 0, Array(16).fill(null))
-  return upgradeSong({ ...song, tracks, patterns, parts: [lead, instrument(12)] })
+  return upgradeSong({ ...song, tracks, patterns, parts: [lead, instrument(patchNames.indexOf('Deep Sub'))] })
 }

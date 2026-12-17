@@ -20,7 +20,19 @@
   min-height: 570px;
   padding-bottom: env(safe-area-inset-bottom);
 }
-.touch :is(.knob, .tempo, .graph, .keys, .pads, .grid-row, .wheel, .sample-pads, .effect [draggable], .lfo-tab) {
+.touch
+  :is(
+    .knob,
+    .tempo,
+    .graph,
+    .keys,
+    .pads,
+    .grid-row,
+    .wheel,
+    .sample-pads,
+    .effect [role='button'],
+    .lfo-tab
+  ) {
   touch-action: none;
 }
 .touch .topbar {
@@ -77,6 +89,13 @@
   background: #193534;
   border-color: #336961;
 }
+.touch :is(.touch-nav, .phone-nav) button:disabled {
+  opacity: 0.42;
+}
+.touch-nav button[aria-label] {
+  min-width: 40px;
+  padding-inline: 8px;
+}
 .touch .write-toggle,
 .touch .write-action {
   min-height: 38px;
@@ -99,6 +118,20 @@
 .mini-grid b {
   color: var(--aqua);
   font-family: Space;
+}
+.mini-grid {
+  position: relative;
+}
+.mini-grid strong {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  font-size: 12px;
+  color: var(--aqua);
+}
+.mini-grid:has(strong) :is(span, b) {
+  visibility: hidden;
 }
 .mini-grid span {
   display: grid;
@@ -196,6 +229,48 @@
 .touch .sample-pads button {
   font-size: 0.92em;
 }
+.drum-keys {
+  align-self: stretch;
+  min-width: 0;
+}
+.touch .drum-keys button {
+  gap: 8%;
+  border-radius: 10px;
+  background: linear-gradient(165deg, color-mix(in srgb, var(--accent) 20%, #181b25), #131722);
+  box-shadow: inset 0 -4px 0 color-mix(in srgb, var(--accent) 24%, transparent);
+}
+.touch .drum-keys button.chosen {
+  border-color: var(--accent);
+  box-shadow:
+    inset 0 -5px 0 var(--accent),
+    inset 0 0 0 1px var(--accent);
+}
+.touch .drum-keys button:is(:active, .lit) {
+  background: var(--accent);
+  color: #11151b;
+}
+.drum-keys .pad-wave {
+  width: 79%;
+  height: 31%;
+  pointer-events: none;
+}
+.touch .drum-keys span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.15;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.touch .drum-keys .pad-mode {
+  top: 5%;
+  width: 14px;
+  height: 14px;
+}
+.touch .sample-graph :is(.trim-start, .trim-end)::after {
+  width: 16px;
+  height: 20px;
+}
 .touch .pads button {
   gap: 4px;
   line-height: 1.1;
@@ -219,7 +294,7 @@
   width: 33px;
 }
 .touch .grid-row {
-  grid-template-columns: clamp(176px, 20vw, 280px) repeat(16, minmax(0, 1fr));
+  grid-template-columns: clamp(208px, 20vw, 280px) repeat(16, minmax(0, 1fr));
   gap: 4px;
 }
 .touch .track {
@@ -229,12 +304,43 @@
 .touch .track .ms,
 .touch .mix,
 .touch .track-icon {
-  width: clamp(24px, 2.7vw, 38px);
+  width: clamp(33px, 3vw, 42px);
   max-height: 42px;
 }
 .touch .track-name {
   height: 100%;
   margin: 0;
+}
+.touch:not(.phone) .track:has(.selected) .track-icon {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+/* In portrait, use the height of the lane for the mix controls. */
+@media (orientation: portrait) and (min-height: 940px) {
+  .touch:not(.phone) .grid-row {
+    grid-template-columns: clamp(172px, 21vw, 218px) repeat(16, minmax(0, 1fr));
+  }
+  .touch:not(.phone) .track {
+    display: grid;
+    grid-template-columns: 40px repeat(3, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    gap: 2px 4px;
+  }
+  .touch:not(.phone) .track :is(.ms, .mix, .track-icon) {
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    font-size: 12px;
+  }
+  .touch:not(.phone) .track-icon {
+    grid-row: 1/-1;
+  }
+  .touch:not(.phone) .track-name {
+    grid-column: 2/-1;
+    line-height: 1.1;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 .touch .note-edge {
   min-width: 10px;
@@ -346,7 +452,7 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
-@media (orientation: portrait), (max-width: 880px) and (min-height: 800px) {
+@media (orientation: portrait), (max-width: 880px) and (min-height: 820px) {
   .tablet {
     --text: 15px;
     --dial: clamp(50px, 5.8dvh, 76px);

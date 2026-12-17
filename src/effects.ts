@@ -1,5 +1,7 @@
 import { Punch } from './punch.ts'
-import type { Song } from './model.ts'
+import { clamp, type RackSettings, type Effect } from './model.ts'
+import { effectSlots } from './modulation.ts'
+import { fold, Growl } from './resonator.ts'
 import { Glitch } from './glitch.ts'
 import { tau } from './sound.ts'
 
@@ -35,47 +37,63 @@ class Room {
 }
 
 export class Rack {
+  private effects: Effect[] = []
+
+  // Quantized divisions stay fixed when other controls are modulated.
+  control(settings: RackSettings, values: Float32Array) {
+    for (let i = 0; i < this.effects.length; i++) {
+      const base = settings.fx[i],
+        fx = this.effects[i],
+        k = effectSlots[i],
+        sync = i === 2 || i === 4
+      fx.on = base.on
+      fx.mix = clamp(base.mix + values[k] * 0.5)
+      fx.a = sync ? base.a : clamp(base.a + values[k + 1] * 0.5)
+      fx.b = clamp(base.b + values[k + (sync ? 1 : 2)] * 0.5)
+    }
+  }
   left = 0
   right = 0
-  punch: Punch
+  growl = new Growl()
   rate: number
   frame = 0
   chorusPhase = 0
   lpf = 0
   rpf = 0
-  chorus: Float32Array
-  delayL: Float32Array
-  delayR: Float32Array
-  room: Room
-  dcL = 0
-  dcR = 0
-  transition = 1
-  prior = -1
-  fromL = 0
-  fromR = 0
-  glitch: Glitch
+  chorus!: Float32Array
+  delayL!: Float32Array
+  delayR!: Float32Array
+  room?: Room
+  glitch?: Glitch
   delayAge = 0
   chorusAge = 0
   roomActive = false
   constructor(rate: number) {
     this.rate = rate
-    this.chorus = new Float32Array(Math.ceil(rate * 0.05))
-    this.delayL = new Float32Array(rate * 5)
-    this.delayR = new Float32Array(rate * 5)
-    this.room = new Room(rate)
-    this.glitch = new Glitch(rate)
-    this.punch = new Punch(rate)
+  }
+  // Allocate history only for enabled effects, on settings changes.
+  prepare(settings: RackSettings) {
+    const fx = settings.fx
+    if (!this.effects.length) this.effects = fx.map((f) => ({ ...f }))
+    if (settings.bypass) return
+    if (fx[1].on) this.chorus ??= new Float32Array(Math.ceil(this.rate * 0.05))
+    if (fx[2].on && !this.delayL) {
+      this.delayL = new Float32Array(this.rate * 5)
+      this.delayR = new Float32Array(this.rate * 5)
+    }
+    if (fx[3].on) this.room ??= new Room(this.rate)
+    if (fx[4].on) this.glitch ??= new Glitch(this.rate)
   }
   reset() {
-    this.glitch.reset()
+    this.glitch?.reset()
+    this.growl.reset()
     this.delayAge = this.chorusAge = 0
-    this.room.reset()
+    this.room?.reset()
     this.roomActive = false
-    this.punch.reset()
-    this.lpf = this.rpf = this.dcL = this.dcR = this.left = this.right = 0
-    this.fromL = this.fromR = 0
+    this.lpf = this.rpf = this.left = this.right = 0
   }
-  process(l: number, r: number, s: Song, beat: number, effects: Song['fx']) {
+  process(l: number, r: number, s: RackSettings, bpm: number, beat: number) {
+    const effects = this.effects
     const frame = this.frame++,
       rate = this.rate
     // Only read samples written since enabling the effect. No need to clear
@@ -83,10 +101,10 @@ export class Rack {
     if (s.bypass || !effects[1].on) this.chorusAge = 0
     if (s.bypass || !effects[2].on) this.delayAge = 0
     if (this.roomActive && (s.bypass || !effects[3].on)) {
-      this.room.reset()
+      this.room!.reset()
       this.roomActive = false
     }
-    if ((s.bypass || !effects[4].on) && this.glitch.cut) this.glitch.reset()
+    if ((s.bypass || !effects[4].on) && this.glitch?.cut) this.glitch.reset()
     if (!s.bypass)
       for (let i = 0; i < 5; i++) {
         const id = s.fxOrder[i],
@@ -94,9 +112,17 @@ export class Rack {
         if (!fx.on) continue
         const { mix, a, b } = fx
         if (id === 0) {
-          const gain = 1 + 18 * a
-          this.lpf += (saturate(l * gain) - this.lpf) * (0.08 + 0.92 * b)
-          this.rpf += (saturate(r * gain) - this.rpf) * (0.08 + 0.92 * b)
+          if (s.driveMode === 'Growl') {
+            if (!(frame & 15)) this.growl.tune(b, rate)
+            this.growl.process(l, r, a)
+            l += (this.growl.left - l) * mix
+            r += (this.growl.right - r) * mix
+            continue
+          }
+          const gain = 1 + 18 * a,
+            folded = s.driveMode === 'Fold'
+          this.lpf += ((folded ? 0.56 * fold(l, a) : saturate(l * gain)) - this.lpf) * (0.08 + 0.92 * b)
+          this.rpf += ((folded ? 0.56 * fold(r, a) : saturate(r * gain)) - this.rpf) * (0.08 + 0.92 * b)
           l += (this.lpf - l) * mix
           r += (this.rpf - r) * mix
         } else if (id === 1) {
@@ -114,7 +140,7 @@ export class Rack {
         } else if (id === 2) {
           const n = this.delayL.length,
             head = frame % n
-          const length = Math.round((60 / s.bpm) * rate * (a === 3 ? 0.75 : 2 ** (2 - a)))
+          const length = Math.round((60 / bpm) * rate * (a === 3 ? 0.75 : 2 ** (2 - a)))
           const tap = (head + n - length) % n
           const ready = this.delayAge++ >= length
           const x = ready ? this.delayL[tap] : 0,
@@ -125,23 +151,48 @@ export class Rack {
           r += y * mix
         } else if (id === 3) {
           this.roomActive = true
-          this.room.process(l, r, a, b)
-          const v = this.room.taps
+          this.room!.process(l, r, a, b)
+          const v = this.room!.taps
           l += (v[0] + v[2]) * 0.53 * mix
           r += (v[1] + v[3]) * 0.53 * mix
         } else {
-          this.glitch.process(l, r, beat, s.bpm, fx, s.glitchMode ?? 'Remix')
-          l = this.glitch.left
-          r = this.glitch.right
+          this.glitch!.process(l, r, beat, bpm, fx, s.glitchMode ?? 'Remix')
+          l = this.glitch!.left
+          r = this.glitch!.right
         }
       }
+    this.left = l
+    this.right = r
+  }
+}
+
+// Live Punch gestures and the final DC filter run once on the combined signal.
+export class Output {
+  left = 0
+  right = 0
+  punch: Punch
+  dcL = 0
+  dcR = 0
+  transition = 1
+  prior = -1
+  fromL = 0
+  fromR = 0
+  constructor(rate: number) {
+    this.punch = new Punch(rate)
+  }
+  reset() {
+    this.left = this.right = 0
+    this.punch.reset()
+    this.dcL = this.dcR = this.fromL = this.fromR = 0
+  }
+  process(l: number, r: number, bpm: number) {
     if (this.punch.index !== this.prior) {
       this.fromL = this.left
       this.fromR = this.right
       this.transition = 0
       this.prior = this.punch.index
     }
-    this.punch.process(l, r, s.bpm)
+    this.punch.process(l, r, bpm)
     l = this.punch.left
     r = this.punch.right
     // Remove DC from asymmetric tables, then de-click the punch FX switches.

@@ -1,8 +1,10 @@
 import { useSyncExternalStore } from 'react'
 
 export const touch = navigator.maxTouchPoints > 0 || matchMedia('(pointer: coarse)').matches
-const narrow = matchMedia('(max-width: 699px)')
-const short = matchMedia('(max-height: 539px) and (max-width: 1023px) and (orientation: landscape)')
+// A small iPad window can have enough width for two stacked editors but
+// too little height to play the keys below them.
+const narrow = matchMedia('(max-width: 699px), (orientation: portrait) and (max-height: 819px)')
+const short = matchMedia('(max-height: 569px) and (orientation: landscape)')
 function subscribe(resize: () => void) {
   const media = [narrow, short]
   media.forEach((query) => query.addEventListener('change', resize))

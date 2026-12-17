@@ -1,9 +1,22 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { preset, presets, stepDuration, gateSeconds, gateSteps, keyboardOctave, makeStep } from '../src/model.ts'
+import {
+  celloWave,
+  copyPadSound,
+  playsNotes,
+  preset,
+  presets,
+  stepDuration,
+  gateSeconds,
+  gateSteps,
+  keyboardOctave,
+  makeStep,
+} from '../src/model.ts'
 import { Engine } from '../src/engine.ts'
 import { Rack } from '../src/effects.ts'
 import { renderLoop } from '../src/export.ts'
+import { punchNames } from '../src/pads.ts'
+import { padSize, padWave } from '../src/wavetable.ts'
 
 test('swing preserves the beat and a chain advances after 16 steps', () => {
   const song = preset()
@@ -187,7 +200,7 @@ test('replacing a cropped clip stops only voices using its old buffer', () => {
 test('a released voice ends and slow one-bar delay stays in bounds', () => {
   const song = preset()
   song.bpm = 50
-  song.fx[2].a = 0
+  song.tracks[0].rack.fx[2].a = 0
   const engine = new Engine(song, 24000)
   engine.note(60, 0.8, 'held')
   engine.render(new Float32Array(1000), new Float32Array(1000))
@@ -201,6 +214,7 @@ test('a released voice ends and slow one-bar delay stays in bounds', () => {
 
 test('a monitored early hit skips just its own trigger on the first pass', () => {
   const song = preset()
+  song.chain = false
   for (const row of song.patterns[0]) row.fill(null)
   song.patterns[0][2][1] = makeStep()
   song.patterns[0][3][1] = makeStep()
@@ -224,17 +238,17 @@ test('a monitored early hit skips just its own trigger on the first pass', () =>
 })
 
 test('bringing delay back after bypass does not echo the previous phrase', () => {
-  const song = preset()
-  song.bpm = 120
-  for (const fx of song.fx) fx.on = false
-  Object.assign(song.fx[2], { on: true, a: 2, b: 0, mix: 1 })
+  const settings = preset().tracks[0].rack
+  for (const fx of settings.fx) fx.on = false
+  Object.assign(settings.fx[2], { on: true, a: 2, b: 0, mix: 1 })
   const rack = new Rack(8000)
-  const process = (input) => rack.process(input, input, song, 0, song.fx)
+  rack.prepare(settings)
+  const process = (input) => rack.process(input, input, settings, 120, 0)
   for (let i = 0; i < 800; i++) process(Math.sin(i * 0.27))
   // Re-enable one delay period after wrapping back onto the old phrase.
-  song.bypass = true
+  settings.bypass = true
   for (let i = 800; i < rack.delayL.length + 4000; i++) process(0)
-  song.bypass = false
+  settings.bypass = false
   for (let i = 0; i < 4800; i++) {
     process(0)
     assert.ok(Math.abs(rack.left) < 1e-6)
@@ -249,7 +263,7 @@ test('WAV has the requested length, ignores master level and respects track mute
   assert.equal(song.volume, 0)
   song.tracks.forEach((track) => (track.mute = true))
   const data = renderLoop(song, [], 24000)
-  assert.equal(data.byteLength, 44 + 4 * Math.round((24000 * 240) / song.bpm))
+  assert.equal(data.byteLength, 44 + 4 * Math.round((24000 * 240 * song.patterns.length) / song.bpm))
   assert.equal(Buffer.from(data, 0, 4).toString(), 'RIFF')
   assert.ok(new Int16Array(data, 44).every((v) => v === 0))
 })
@@ -289,11 +303,28 @@ test('random holds per step, and two LFOs sum multiple signed routes', async () 
 })
 
 test('chained grooves have four distinct bars and self-contained kits', async () => {
-  const { firstArrangement, sampleIds } = await import('../src/model.ts')
-  for (let i = firstArrangement; i < presets.length; i++) {
+  const { sampleIds } = await import('../src/model.ts')
+  for (let i = 0; i < presets.length; i++) {
     const song = preset(i)
     assert.ok(song.chain)
     assert.equal(new Set(song.patterns.map((bar) => JSON.stringify(bar))).size, 4)
+    assert.equal(new Set(song.tracks.map((track) => JSON.stringify(track.rack))).size, 7)
+    assert.equal(new Set(song.pads).size, 4)
+    assert.ok(song.pads.every((id) => punchNames[id]))
+    const punches = song.punches.flat().filter((event) => event.index >= 0)
+    assert.ok(punches.some((event) => event.press))
+    assert.ok(punches.every((event) => song.pads.includes(event.index)))
+    assert.ok(new Set(punches.map((event) => event.mix)).size > 1)
+    for (const lane of song.punches) {
+      assert.ok(lane.every((e, j) => e.at >= 0 && e.at < 16 && (!j || lane[j - 1].at < e.at)))
+    }
+    assert.ok(song.tracks[6].chromatic)
+    const pitches = song.patterns.flatMap((bar) => bar[6].flatMap((step) => step?.notes ?? []))
+    assert.ok(new Set(pitches).size > 1)
+    for (const part of [0, 1, 6]) {
+      assert.ok(song.tracks[part].aftertouch.routes.length)
+      assert.ok(song.patterns.some((bar) => bar[part].some((step) => step?.aftertouch)))
+    }
     for (const track of song.tracks.slice(2)) {
       assert.ok(sampleIds.includes(track.sample))
       assert.ok(track.sample < 20 || track.sample > 25, 'reserved clip ID')
@@ -306,11 +337,111 @@ test('chained grooves have four distinct bars and self-contained kits', async ()
   }
 })
 
+test('Cup Club builds both synths and all five pads from one shared tap', () => {
+  const song = preset(presets.findIndex((p) => p.name === 'Cup Club'))
+  const pads = song.tracks.slice(2)
+  assert.equal(new Set(pads.map((t) => t.sample)).size, 1)
+  assert.equal(new Set(pads.map((t) => t.name)).size, 5)
+  for (const part of song.parts) {
+    for (const osc of part.oscs) assert.ok(osc.on && pads[osc.wave - padWave])
+  }
+  assert.deepEqual(
+    pads.map((t) => t.chromatic),
+    [false, false, false, true, true],
+  )
+  assert.ok(pads[0].end < 0.1 && pads[0].tune === -24 && pads[2].reverse)
+  for (const t of [5, 6]) {
+    const notes = song.patterns.flatMap((bar) => bar[t].flatMap((step) => step?.notes ?? []))
+    assert.ok(new Set(notes).size > 1)
+  }
+})
+
+test('pad copies keep the destination steps and have independent settings', () => {
+  const song = preset(presets.findIndex((p) => p.name === 'Cup Club'))
+  const steps = structuredClone(song.patterns)
+  const source = song.tracks[6]
+  song.tracks[2].mute = true
+  song.tracks[3].solo = true
+  copyPadSound(song, 6, 2, source.sample, true)
+  copyPadSound(song, 6, 3, source.sample, true)
+  assert.deepEqual(song.tracks[2], { ...source, name: 'Cup Keys 2', mute: true })
+  assert.deepEqual(song.tracks[3], { ...source, name: 'Cup Keys 3', solo: true })
+  assert.notEqual(song.tracks[2].rack.fx[0], source.rack.fx[0])
+  assert.notEqual(song.tracks[2].aftertouch.routes, song.tracks[3].aftertouch.routes)
+  const before = structuredClone(song.tracks[4])
+  copyPadSound(song, 6, 4, 23, false)
+  assert.deepEqual(song.tracks[4], { ...before, sample: 23 })
+  assert.deepEqual(song.patterns, steps)
+})
+
+test('a linked wavetable follows the trimmed recording and scans backwards on reverse', () => {
+  const song = preset()
+  const pad = song.tracks[2]
+  pad.sample = 21
+  song.parts[0].oscs[0].wave = padWave
+  const samples = []
+  samples[21] = Float32Array.from({ length: 2400 }, (_, i) => (i < 1200 ? 0 : Math.sin(i * 0.07)))
+  const engine = new Engine(song, 24000, { samples })
+  const table = () => engine.synths[0].tables[0]
+  const initial = table()
+  assert.ok(initial.every(Number.isFinite))
+  assert.ok(initial.slice(0, padSize).every((x) => x === 0))
+  assert.ok(initial.slice(-padSize).some((x) => x > 0.1))
+  pad.reverse = true
+  engine.sync(song)
+  assert.deepEqual(table().slice(0, padSize), initial.slice(-padSize))
+  pad.end = 0.5
+  engine.sync(song)
+  assert.ok(table().every((x) => x === 0))
+  engine.samples[21] = samples[21].slice(1200)
+  engine.sync(song)
+  assert.ok(table().some((x) => x > 0.1))
+})
+
+test('editing a project never changes the next copy of a demo', () => {
+  const song = preset(),
+    original = structuredClone(song)
+  song.pads.reverse()
+  song.tracks[6].name = 'Wind chimes'
+  song.tracks[0].aftertouch.routes.length = 0
+  song.patterns[0][0][0].notes.push(60)
+  song.punches[1].length = 0
+  assert.deepEqual(preset(), original)
+})
+
 const power = (data) => data.reduce((sum, x) => sum + x * x, 0) / data.length
 
-test('Downstroke plays separate stereo takes, palm mutes soft hits and sustains hard ones', () => {
-  const song = preset(presets.findIndex((p) => p.name === 'Ironclad'))
-  song.bypass = true
+test('Ironwood has four independent cello lines and three one-shots', () => {
+  const song = preset(presets.findIndex((p) => p.name === 'Ironwood'))
+  assert.deepEqual(
+    song.parts.map((p) => p.oscs[0].wave),
+    [celloWave, celloWave],
+  )
+  assert.deepEqual(
+    song.tracks.map((track) => playsNotes(track)),
+    [true, true, false, false, false, true, true],
+  )
+  for (const i of [0, 1, 5, 6]) {
+    const notes = song.patterns.flatMap((bar) => bar[i].filter(Boolean))
+    assert.ok(notes.every((step) => step.notes.length === 1))
+    assert.ok(new Set(notes.map((step) => step.notes[0])).size > 1)
+    assert.ok(notes.some((step) => step.aftertouch) && song.tracks[i].aftertouch.routes.length)
+  }
+  // Hold beyond the end of the recorded stroke, then release the key.
+  song.tracks[0].rack.bypass = true
+  const engine = new Engine(song, 24000)
+  const block = new Float32Array(36000)
+  engine.note(60, 0.9, 'bow')
+  engine.render(block, new Float32Array(block.length))
+  assert.ok(power(block.subarray(-3600)) > 0.001)
+  engine.off('bow')
+  engine.render(block.subarray(0, 7200), new Float32Array(7200))
+  assert.ok(power(block.subarray(6400, 7200)) < 0.00001)
+})
+
+test('Drop A plays separate stereo takes, palm mutes soft hits and sustains hard ones', () => {
+  const song = preset(presets.findIndex((p) => p.type === 'Techno metal'))
+  song.tracks[0].rack.bypass = true
   const engine = new Engine(song, 24000)
   const left = new Float32Array(7200),
     right = new Float32Array(left.length)
@@ -325,8 +456,8 @@ test('Downstroke plays separate stereo takes, palm mutes soft hits and sustains 
   assert.ok(power(left.subarray(6000)) > 0.001)
 })
 
-test('Rift Hazard leaves a break before the kick and sub drop in C', () => {
-  const song = preset(presets.findIndex((p) => p.name === 'Rift Hazard'))
+test('Jawbreaker leaves a break before the kick and sub drop in C', () => {
+  const song = preset(presets.findIndex((p) => p.type === 'Hard dubstep'))
   song.pattern = 1
   const engine = new Engine(song, 24000)
   const bar = Math.round((24000 * 240) / song.bpm)
@@ -335,10 +466,38 @@ test('Rift Hazard leaves a break before the kick and sub drop in C', () => {
   engine.render(data, new Float32Array(data.length))
   assert.equal(engine.pattern, 2)
   assert.ok(power(data.subarray(bar)) > 20 * power(data.subarray(bar - 3600, bar)))
+  // The sub must sustain the jump in energy after the kick's first 100 ms.
+  assert.ok(power(data.subarray(bar + 2400)) > 2 * power(data.subarray(0, bar)))
   assert.ok(engine.synths[1].voices.some((v) => v.note === 29))
 })
 
-test('one-octave keys follow the selected loop and count the upper C', () => {
+test('Razor stays an octave above the sub under full pressure', () => {
+  const song = preset(presets.findIndex((p) => p.name === 'Jawbreaker'))
+  const [, bass, , , , , razor] = song.patterns[2]
+  const note = bass[0].notes[0] + 12
+  assert.deepEqual(razor[0].notes, [note])
+  const rate = 48000
+  const engine = new Engine(song, rate)
+  engine.note(note, 1, 'finger', Infinity, 6)
+  engine.pressure('finger', 1)
+  const data = new Float32Array(9600)
+  engine.render(data, new Float32Array(data.length))
+  // Find the best matching cycle after the strike, including the wet signal.
+  const period = rate / (440 * 2 ** ((note - 69) / 12))
+  let best = 0,
+    error = Infinity
+  for (let lag = Math.floor(0.85 * period); lag <= 1.15 * period; lag++) {
+    let sum = 0
+    for (let i = 2400; i < data.length; i++) sum += (data[i] - data[i - lag]) ** 2
+    if (sum < error) {
+      best = lag
+      error = sum
+    }
+  }
+  assert.ok(Math.abs(best - period) < 1)
+})
+
+test('phone and desktop keys follow the selected loop and count the upper C', () => {
   const song = preset()
   song.chain = false
   song.pattern = 1
@@ -349,4 +508,53 @@ test('one-octave keys follow the selected loop and count the upper C', () => {
   song.chain = true
   song.patterns[0][0] = Array(16).fill(makeStep(63))
   assert.equal(keyboardOctave(song, 0), 4)
+  song.chain = false
+  song.patterns[1][0] = [makeStep(33), makeStep(49), makeStep(60)]
+  assert.equal(keyboardOctave(song, 0, 3), 1)
+})
+
+test('demo racks are independent and a silent track cannot distort a neighbor', () => {
+  const song = preset()
+  const [lead, bass] = song.tracks
+  assert.equal('fx' in song, false)
+  assert.notDeepEqual(lead.rack, bass.rack)
+  assert.notEqual(lead.rack.fx[0], bass.rack.fx[0])
+  lead.rack.fxOrder.reverse()
+  assert.equal(bass.rack.fxOrder[0], 0)
+  for (const t of song.tracks) t.rack.bypass = true
+  const engine = new Engine(song, 16000)
+  const dry = new Engine(structuredClone(song), 16000)
+  const wet = structuredClone(song)
+  const rack = wet.tracks[2].rack
+  rack.bypass = false
+  rack.driveMode = 'Growl'
+  Object.assign(rack.fx[0], { on: true, mix: 1 })
+  engine.sync(wet)
+  function render(e, row) {
+    e.hit(row, 0.8)
+    const data = new Float32Array(4096)
+    e.render(data, new Float32Array(data.length))
+    return data
+  }
+  assert.deepEqual(render(engine, 3), render(dry, 3))
+  assert.notDeepEqual(render(engine, 2), render(dry, 2))
+  assert.equal(engine.racks[2].delayL !== undefined, rack.fx[2].on)
+  engine.sync(song)
+  assert.equal(engine.racks[2], undefined)
+})
+
+test('track effects and their order are applied in a WAV export', () => {
+  const song = preset()
+  song.tracks[2].solo = true
+  const rack = song.tracks[2].rack
+  rack.driveMode = 'Fold'
+  Object.assign(rack.fx[0], { on: true, mix: 1 })
+  Object.assign(rack.fx[2], { on: true, mix: 0.7, a: 4 })
+  const first = renderLoop(song, [], 8000)
+  rack.fxOrder.reverse()
+  const second = renderLoop(song, [], 8000)
+  assert.ok(!Buffer.from(first).equals(Buffer.from(second)))
+  rack.bypass = true
+  const bypass = renderLoop(song, [], 8000)
+  assert.ok(!Buffer.from(second).equals(Buffer.from(bypass)))
 })

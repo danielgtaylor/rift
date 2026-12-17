@@ -1,5 +1,11 @@
+import type { ExportKind } from './export.ts'
+import { punchNames } from './pads.ts'
+import { padWave } from './wavetable.ts'
+import { NoteTake, PunchTake, punchTicks } from './automation.ts'
+import { resetContacts } from './pressure.ts'
 import { tilt } from './motion.ts'
 import { phoneLayout, touch } from './layout.ts'
+import { storageName } from './storage.ts'
 import { isClip } from './drums.ts'
 import { useSyncExternalStore } from 'react'
 import { audio, sampleData, samples, rate } from './audio.ts'
@@ -7,20 +13,21 @@ import { Capture, type Source, type Take } from './capture.ts'
 import { StepEntry, holdSource, recordPosition } from './step-entry.ts'
 import {
   preset,
+  newBeat,
   presets,
   keyboardOctave,
   synthCount,
   upgradeSong,
   makeStep,
-  gateSteps,
+  stepDuration,
   playsNotes,
   makeTrack,
+  copyPadSound,
   sampleRoot,
   setSampleMode,
   seconds,
   sampleNames,
   type Song,
-  type Step,
   clamp,
 } from './model.ts'
 
@@ -40,6 +47,12 @@ export function useInstrument() {
   )
   return state
 }
+interface HeldKey {
+  down: number
+  pressure?: number
+  note: number
+  track: number
+}
 export const state = {
   page: 'Sound' as 'Sound' | 'Shape' | 'Effects' | 'Sequencer',
   editSteps: false,
@@ -50,7 +63,7 @@ export const state = {
   mask: 0,
   pattern: 0,
   recording: false,
-  recordMode: 'Notes' as 'Notes' | 'Live mix',
+  recordMode: 'Notes + FX' as 'Notes + FX' | 'Live mix',
   capture: null as Capture | null,
   take: null as (Take & { session: Capture }) | null,
   dirty: false,
@@ -58,9 +71,10 @@ export const state = {
   audition: false,
   metro: false,
   octave: 3,
-  keys: new Map<string, { note: number; down: number; track: number }>(),
+  keys: new Map<string, HeldKey>(),
   sampleOctave: 4,
   punch: -1,
+  choosePad: -1,
   hit: 0,
   sampleSelected: false,
   slot: synthCount,
@@ -72,21 +86,28 @@ export const state = {
   bend: 0,
   mod: 0,
   message: '',
+  notice: '',
   loaded: false,
-  dialog: '' as '' | 'library' | 'save' | 'help' | 'export' | 'record',
+  dialog: '' as '' | 'library' | 'save' | 'rename' | 'copy' | 'help' | 'export' | 'record',
   cell: null as null | { row: number; col: number; pattern: number; x: number; y: number },
   library: [] as string[],
   midi: '',
-  exporting: false,
+  exporting: null as ExportKind | null,
   focus: false,
+  fullKeys: false,
+  offlineReady: false,
 }
 let toastTimer: number
-export function toast(message: string) {
-  state.message = message
+export function toast(message: string, compact?: string) {
+  // Short confirmations share the pattern monitor on touch screens.
+  // Keep errors visible even when a dialog is open.
+  state.notice = touch && compact && !state.writer ? compact : ''
+  state.message = state.notice ? '' : message
   notify()
   clearTimeout(toastTimer)
   toastTimer = window.setTimeout(() => {
     state.message = ''
+    state.notice = ''
     notify()
   }, 2600)
 }
@@ -99,6 +120,13 @@ audio.onError = toast
 let stepStarted = 0
 audio.onStep = (step, pattern, mask, when) => {
   if (!s.playing) return
+  // Split a held pad at the bar line. A continuation must not restart
+  // stutters, tape stops or other effects with a running playhead.
+  if (punchTake && (pattern !== punchTake.pattern || (step === 0 && s.step === 15))) {
+    punchTake.finish(s.song, step === 0 ? 16 : step)
+    punchTake = new PunchTake(pattern, { ...livePunch, at: step })
+    changed()
+  }
   stepStarted = when
   Object.assign(s, { step, pattern, mask })
   notify()
@@ -111,7 +139,7 @@ interface Saved {
   clips: Record<number, Float32Array>
 }
 const database = new Promise<IDBDatabase>((resolve, reject) => {
-  const req = indexedDB.open('rift', 1)
+  const req = indexedDB.open(storageName, 1)
   req.onupgradeneeded = () => req.result.createObjectStore('sets')
   req.onsuccess = () => resolve(req.result)
   req.onerror = () => reject(req.error)
@@ -215,7 +243,7 @@ export async function init() {
   } catch {
     toast('Local storage unavailable')
   }
-  fitPhoneKeys()
+  fitKeys()
   s.loaded = true
   notify()
 }
@@ -237,7 +265,7 @@ export async function save(name: string) {
     s.dirty = false
     await refresh()
     s.dialog = ''
-    toast('Saved “' + s.song.name + '”')
+    toast('Saved “' + s.song.name + '”', 'Saved')
     persist()
   } catch {
     toast('Save failed. Check disk space.')
@@ -254,7 +282,10 @@ function rememberDraft() {
   // previous projects without loading all of their clips at launch.
   const key = draftKeys.find((n) => !s.drafts.some((d) => d.key === n)) ?? s.drafts.at(-1)!.key
   const previous = snapshot()
-  const drafts = [{ key, name: previous.song.name, time: Date.now() }, ...s.drafts.filter((d) => d.key !== key)]
+  const drafts = [
+    { key, name: previous.song.name, time: Date.now() },
+    ...s.drafts.filter((d) => d.key !== key),
+  ]
   s.drafts = drafts
   sessionDrafts.set(key, previous)
   void db((store) => {
@@ -262,10 +293,11 @@ function rememberDraft() {
     return store.put(drafts, draftIndex)
   }).catch(() => toast('Draft kept in memory only. Check storage before quitting.'))
 }
-export async function load(name: string | number | Draft) {
+export async function load(name: string | number | Draft | null) {
   if (s.capture || s.take) return toast('Finish your take before switching projects')
   let saved: Saved | undefined
-  if (typeof name === 'number') saved = { song: preset(name), clips: {}, dirty: false }
+  if (name === null) saved = { song: newBeat(s.library), clips: {}, dirty: false }
+  else if (typeof name === 'number') saved = { song: preset(name), clips: {}, dirty: false }
   else {
     const key = typeof name === 'string' ? name : name.key
     if (typeof key === 'number') saved = sessionDrafts.get(key)
@@ -276,22 +308,47 @@ export async function load(name: string | number | Draft) {
   if (s.dirty) rememberDraft()
   mark()
   s.writer = null
+  s.editSteps = false
+  s.notice = ''
+  s.fullKeys = false
+  s.focus = false
+  if (name === null) {
+    stop()
+    s.part = 0
+    s.slot = synthCount
+    if (touch) s.page = 'Sequencer'
+  }
   const volume = s.song.volume
-  restore({ ...saved, draft: typeof name === 'object' ? name : undefined })
+  restore({ ...saved, draft: name && typeof name === 'object' ? name : undefined })
   s.song.volume = volume
-  fitPhoneKeys()
+  fitKeys()
   if (s.playing) s.step = -1
   s.dialog = ''
   s.osc = 0
-  s.sampleSelected = false
   s.modTab = 0
   changed(false)
   if (s.playing) audio.send('start')
 }
 function restore(data: Saved) {
+  s.routing = null
   openDraft = data.draft
   s.dirty = data.dirty ?? true
-  s.song = upgradeSong(structuredClone(data.song))
+  if (s.punch >= 0) punch(-1)
+  const song = structuredClone(data.song)
+  if (!song.pads) {
+    // Bring a pre-bank project's device-wide pad choices along on first load.
+    try {
+      const pads = JSON.parse(localStorage.getItem(storageName + '.pads') || 'null')
+      if (
+        Array.isArray(pads) &&
+        pads.length === 4 &&
+        new Set(pads).size === 4 &&
+        pads.every((i) => Number.isInteger(i) && punchNames[i])
+      )
+        song.pads = pads
+    } catch {}
+  }
+  s.song = upgradeSong(song)
   if (!playsNotes(s.song.tracks[selectedTrack()])) s.writer = null
   for (const [i, buffer] of Object.entries(data.clips)) {
     if (samples[+i] === buffer) continue
@@ -341,6 +398,7 @@ export function mark() {
   if (past.length > 48) past.shift()
   future.length = 0
 }
+export const canUndo = (redo = false) => (redo ? future : past).length > 0
 export function undo(redo = false) {
   wheel = null
   if (s.capture && s.capture.source !== 'Live mix') return toast('Finish the sample take before undoing')
@@ -350,6 +408,8 @@ export function undo(redo = false) {
     return
   }
   if (s.recording) record()
+  s.message = ''
+  s.notice = ''
   ;(redo ? past : future).push(historyItem())
   restore(data)
   if (s.writer) {
@@ -378,6 +438,7 @@ export function edit(action: () => void, content = true) {
 // replace the unsaved song we just left. Named projects still track edits.
 export const isDemo = () => presets.some((p) => p.name === s.song.name)
 export function play() {
+  if (s.playing) endPass()
   s.playing = !s.playing
   stepStarted = audio.context?.currentTime ?? 0
   if (s.playing && s.writer) {
@@ -386,9 +447,6 @@ export function play() {
   }
   s.mask = 0
   if (s.step === -1) s.pattern = s.song.pattern
-  if (!s.playing) {
-    endPass()
-  }
   audio.send(!s.playing ? 'pause' : s.step < 0 ? 'start' : 'resume')
   notify()
 }
@@ -402,11 +460,17 @@ export function stop() {
   audio.send('stop')
 }
 let recordedPass = false
-const writingBlocked = 'Stop recording notes to write individual steps'
+function markPass() {
+  if (!recordedPass) mark()
+  recordedPass = true
+}
+const writingBlocked = 'Stop recording to write individual steps'
 function endPass() {
-  // Close notes still held at the punch-out point.
-  for (const take of recordingNotes.values()) finishNote(take)
-  if (recordingNotes.size) changed()
+  const now = performance.now()
+  for (const take of new Set([...recordingNotes.values()].map((held) => held.take))) take.finish(s.song, now)
+  punchTake?.finish(s.song, punchPosition())
+  if (recordingNotes.size || punchTake) changed()
+  punchTake = undefined
   s.recording = false
   recordedPass = false
   recordingNotes.clear()
@@ -428,14 +492,25 @@ export function record() {
     s.cell = null
     s.routing = null
     s.recording = true
-    if (!s.playing) play()
+    if (!s.playing) {
+      play()
+      if (s.punch >= 0 && s.step < 0) {
+        audio.send('punch', livePunch)
+        audio.send('punchMove', livePunch)
+      }
+    }
+    if (s.punch >= 0) startPunchTake()
   }
   notify()
 }
 export function startTake(source: Source) {
   if (s.capture || s.take || s.recording) return
   s.writer = null
-  const session = new Capture(source, s.slot, source === 'Live mix' ? s.song.name : s.song.tracks[s.slot].name)
+  const session = new Capture(
+    source,
+    s.slot,
+    source === 'Live mix' ? s.song.name : s.song.tracks[s.slot].name,
+  )
   s.capture = session
   notify()
   void session
@@ -465,8 +540,11 @@ export function keepTake(clear: boolean) {
     if (clear) for (const rows of s.song.patterns) rows[slot].fill(null)
   })
   selectTrack(slot)
-  if (touch) s.page = 'Sound'
-  toast('Take added to pad ' + (slot - synthCount + 1) + ' · Undo to restore')
+  if (touch) {
+    s.fullKeys = false
+    s.page = 'Sound'
+  }
+  toast('Take added to pad ' + (slot - synthCount + 1) + ' · Undo to restore', 'Take added')
 }
 export function toggleAudition() {
   if (!s.writer) return
@@ -475,20 +553,19 @@ export function toggleAudition() {
   notify()
 }
 export function panic() {
+  if (s.recording) endPass()
+  resetContacts()
   s.writer?.move()
   recordingNotes.clear()
   s.keys.clear()
   s.punch = -1
+  s.choosePad = -1
   s.bend = 0
   s.mod = 0
   if (audio.ready) audio.send('panic')
   notify()
 }
-type RecordedNote = { step: Step; column: number; down: number }
-const recordingNotes = new Map<string, RecordedNote>()
-function finishNote({ step, column, down }: RecordedNote) {
-  step.gate = gateSteps(s.song, column, (performance.now() - down) / 1000)
-}
+const recordingNotes = new Map<string, { take: NoteTake; tone: number }>()
 export function beginWriting(track: number, pattern: number, column: number) {
   if (s.recording) return toast(writingBlocked)
   selectTrack(track)
@@ -543,7 +620,7 @@ export function writerAction(action: 'back' | 'skip' | 'hold' | 'delete') {
 }
 function endPattern() {
   s.writer = null
-  toast('End of pattern · Back to free play')
+  toast('End of pattern · Back to free play', 'Free play')
 }
 function capture(row: number, note: number, velocity: number, id?: string) {
   if (s.routing || s.take || s.dialog || s.cell) return
@@ -563,31 +640,40 @@ function capture(row: number, note: number, velocity: number, id?: string) {
   // A live hit is already sounding. Don't play it again at the next boundary.
   if (i !== s.step) audio.send('monitor', { track: row, pattern, column: i })
   // A pass is one gesture, even if it spans several bars.
-  if (!recordedPass) {
-    mark()
-    recordedPass = true
-  }
+  markPass()
   // All fingers in a chord share one gate, from first press to last release.
-  const chord = id && [...recordingNotes.values()].find((held) => held.step === steps[i])
-  if (id && chord) {
-    const notes = chord.step.notes
+  if (id) {
+    const key = s.keys.get(id)!
+    const chord = [...recordingNotes.values()].find((held) => held.take.step === steps[i])?.take
+    const take = chord ?? new NoteTake(makeStep(note, velocity), i, key.down)
+    const notes = take.step.notes
     if (!notes.includes(note) && notes.length < 6) notes.push(note)
-    recordingNotes.set(id, chord)
-  } else {
-    const step = makeStep(note, velocity)
-    steps[i] = step
-    if (id) recordingNotes.set(id, { step, column: i, down: s.keys.get(id)!.down })
-  }
+    const tone = notes.indexOf(note)
+    steps[i] = take.step
+    recordingNotes.set(id, { take, tone })
+    if (key.pressure !== undefined) take.pressure(tone, key.down, key.pressure)
+  } else steps[i] = makeStep(note, velocity)
   changed()
 }
-export function noteOn(note: number, id: string, velocity = 0.84) {
+
+// Record the gesture independently of the strike and current target routing.
+export function keyPressure(id: string, value: number) {
+  const key = s.keys.get(id)
+  if (!key || !playsNotes(s.song.tracks[key.track])) return
+  key.pressure = value
+  const held = recordingNotes.get(id)
+  if (held) held.take.pressure(held.tone, performance.now(), value)
+  audio.send('pressure', { id, value })
+}
+export function noteOn(note: number, id: string, velocity = 0.84, pressure?: number) {
   if (s.take) return
   if (s.keys.has(id)) noteOff(id, !!s.writer && !s.audition)
   const track = selectedTrack()
+  s.keys.set(id, { note, track, down: performance.now() })
   velocity = tilt.strike(velocity)
-  s.keys.set(id, { note, down: performance.now(), track })
   if (!playsNotes(s.song.tracks[track])) return hit(track, velocity)
   audio.send('note', { note, id, velocity, part: track, tilt: tilt.bend })
+  if (pressure !== undefined) keyPressure(id, pressure)
   capture(track, note, velocity, id)
   notify()
 }
@@ -595,12 +681,16 @@ export function noteOff(id: string, retarget = false) {
   const key = s.keys.get(id)
   if (!key) return
   const duration = (performance.now() - key.down) / 1000
-  const take = recordingNotes.get(id)
-  if (take && s.recording) {
-    finishNote(take)
-    changed()
-  }
+  const held = recordingNotes.get(id)
   recordingNotes.delete(id)
+  if (held) {
+    if ([...recordingNotes.values()].some((other) => other.take === held.take))
+      held.take.pressure(held.tone, performance.now(), 0)
+    else {
+      held.take.finish(s.song, performance.now())
+      changed()
+    }
+  }
   s.keys.delete(id)
   if (!retarget && s.writer?.release(id)) endPattern()
   audio.send('off', { id, duration })
@@ -618,9 +708,47 @@ export function hit(track: number, velocity = 0.95) {
     notify()
   }, 140)
 }
-export function punch(index: number) {
-  s.punch = index
-  audio.send('punch', { index })
+export function assignPad(index: number) {
+  const slot = s.choosePad
+  if (slot < 0) return
+  if (s.punch !== -1) punch(-1)
+  s.choosePad = -1
+  const pads = s.song.pads
+  if (pads[slot] === index) return notify()
+  edit(() => {
+    const other = pads.indexOf(index)
+    if (other !== -1) pads[other] = pads[slot]
+    pads[slot] = index
+  })
+}
+let punchTake: PunchTake | undefined
+let livePunch = { index: -1, x: 0, y: 0, mix: 1 }
+function punchPosition() {
+  if (s.step < 0) return 0
+  const elapsed = (audio.context?.currentTime ?? 0) - stepStarted
+  const fraction = elapsed / stepDuration(s.song.bpm, s.song.swing, s.step)
+  return s.step + clamp(Math.floor(fraction * punchTicks), 0, punchTicks - 1) / punchTicks
+}
+function startPunchTake() {
+  markPass()
+  punchTake = new PunchTake(s.pattern, { ...livePunch, at: punchPosition(), press: true })
+}
+export function movePunch(change: { x: number; y: number } | { mix: number }) {
+  if (s.punch < 0) return
+  Object.assign(livePunch, change)
+  audio.send('mix' in change ? 'punchMix' : 'punchMove', { index: livePunch.index, ...change })
+  punchTake?.move({ ...livePunch, at: punchPosition() })
+}
+export function punch(slot: number, mix = 1) {
+  if (punchTake) {
+    punchTake.finish(s.song, punchPosition())
+    punchTake = undefined
+    changed()
+  }
+  s.punch = slot
+  livePunch = { index: slot < 0 ? -1 : s.song.pads[slot], x: 0, y: 0, mix }
+  audio.send('punch', { index: livePunch.index, mix })
+  if (s.recording && slot >= 0) startPunchTake()
   notify()
 }
 function reserved(slot: number) {
@@ -636,6 +764,8 @@ export function setSample(slot: number, sample: number, name?: string) {
     const t = s.song.tracks[slot]
     s.song.tracks[slot] = {
       ...makeTrack(sample),
+      rack: t.rack,
+      aftertouch: t.aftertouch,
       chromatic: t.chromatic,
       mute: t.mute,
       solo: t.solo,
@@ -653,11 +783,31 @@ export function changeSampleMode(chromatic: boolean) {
   for (const id of s.keys.keys()) noteOff(id)
   edit(() => setSampleMode(s.song, s.slot, chromatic))
 }
-function installClip(slot: number, buffer: Float32Array) {
+function putClip(slot: number, buffer: Float32Array) {
   const id = 21 + slot - synthCount
   samples[id] = buffer
   audio.node?.port.postMessage({ type: 'sample', id, buffer })
-  Object.assign(s.song.tracks[slot], { sample: id, trim: 0, end: 1 })
+  return id
+}
+function installClip(slot: number, buffer: Float32Array) {
+  Object.assign(s.song.tracks[slot], { sample: putClip(slot, buffer), trim: 0, end: 1 })
+}
+export function copySample(slots: number[], settings: boolean) {
+  const from = s.slot
+  if (!slots.length || slots.includes(from) || slots.some(reserved)) return
+  const { sample } = s.song.tracks[from]
+  edit(() => {
+    for (const slot of slots) {
+      // Each recording needs a separate pad ID. The immutable audio can
+      // stay shared until a crop, import or new take replaces one buffer.
+      const id = isClip(sample) ? putClip(slot, samples[sample]) : sample
+      copyPadSound(s.song, from, slot, id, settings)
+    }
+  })
+  s.dialog = ''
+  if (slots.length === 1) selectTrack(slots[0])
+  const where = slots.length === 1 ? 'pad ' + (slots[0] - synthCount + 1) : slots.length + ' pads'
+  toast('Copied to ' + where + ' · Undo to restore', 'Copied to ' + where)
 }
 export function cropSample() {
   if (reserved(s.slot)) return
@@ -667,7 +817,7 @@ export function cropSample() {
   // Never mutate a factory sound, another pad's audio or a buffer in undo history.
   const clip = source.slice(Math.floor(t.trim * source.length), Math.ceil(t.end * source.length))
   edit(() => installClip(s.slot, clip))
-  toast('Cropped to ' + seconds(clip.length / rate) + ' · Undo to restore')
+  toast('Cropped to ' + seconds(clip.length / rate) + ' · Undo to restore', 'Cropped')
 }
 function replaceClip(slot: number, buffer: Float32Array, name: string) {
   installClip(slot, buffer)
@@ -687,9 +837,23 @@ export async function importClip(slot: number, file: Blob, name: string) {
     toast(e instanceof Error ? e.message : 'Could not load sample')
   }
 }
-function fitPhoneKeys() {
-  if (!phoneLayout()) return
-  s.octaves = s.song.parts.map((_, part) => keyboardOctave(s.song, part))
+function fitKeys() {
+  // Start a sampler arrangement on the melody pad, including on relaunch.
+  s.sampleSelected =
+    s.song.patterns.every((bar) => !bar[0].some(Boolean) && !bar[1].some(Boolean)) &&
+    s.song.tracks[6].chromatic &&
+    s.song.patterns.some((bar) => bar[6].some(Boolean))
+  if (s.sampleSelected) {
+    s.slot = 6
+    s.sampleOctave = 4
+  } else if (s.song.parts[0].oscs[0].wave >= padWave) {
+    // Open on the wavetable. One tap on Sampler reveals its source.
+    s.part = 0
+    s.slot = synthCount + s.song.parts[0].oscs[0].wave - padWave
+    s.sampleOctave = 4
+  }
+  const octaves = phoneLayout() ? 1 : touch ? 2 : 3
+  s.octaves = s.song.parts.map((_, part) => keyboardOctave(s.song, part, octaves))
   s.octave = s.octaves[s.part]
 }
 export function changeOctave(delta: number) {
@@ -717,7 +881,8 @@ export function selectTrack(track: number) {
 }
 export const keyOctave = () => (s.sampleSelected ? s.sampleOctave : s.octave)
 // Center C4 on touch keyboards so a sample can go both lower and higher right away.
-export const firstKey = (octaves = 2) => (keyOctave() + 1) * 12 - (s.sampleSelected ? (octaves === 1 ? 5 : 12) : 0)
+export const firstKey = (octaves = 2) =>
+  (keyOctave() + 1) * 12 - (s.sampleSelected ? (octaves === 1 ? 5 : 12) : 0)
 export const activePattern = () => (s.step >= 0 && s.song.chain ? s.pattern : s.song.pattern)
 
 export function currentPart() {

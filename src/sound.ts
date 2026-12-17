@@ -1,5 +1,7 @@
+import { tone } from './tones.ts'
 import { drum } from './drums.ts'
-import { clamp, guitarWave, shapes } from './model.ts'
+import { celloWave, clamp, guitarWave, pianoWave, shapes } from './model.ts'
+import { frameCount as count, padSize } from './wavetable.ts'
 
 export const tau = Math.PI * 2
 const sin = Math.sin
@@ -76,7 +78,8 @@ function frame(type: number, x: number, z: number) {
       for (let k = 2; k <= 36; k++) {
         const lower = (k - 3 - 11 * z) / 1.8
         const upper = (k - 31 + 14 * z) / 3
-        sum += sin(t * k + 0.4 * (k % 3)) * (0.38 * Math.exp(-lower * lower) + 0.21 * Math.exp(-upper * upper))
+        sum +=
+          sin(t * k + 0.4 * (k % 3)) * (0.38 * Math.exp(-lower * lower) + 0.21 * Math.exp(-upper * upper))
       }
       return Math.tanh(1.5 * sum)
     }
@@ -85,6 +88,15 @@ function frame(type: number, x: number, z: number) {
       const levels = 3 + Math.round(12 * z)
       return Math.round(triangle * levels) / levels
     }
+    case celloWave:
+      return (
+        0.49 * s +
+        0.25 * sin(2 * t) +
+        0.18 * sin(3 * t + 0.7) +
+        z * (0.28 * sin(5 * t) + 0.16 * sin(8 * t - 0.4) + 0.13 * sin(11 * t))
+      )
+    case pianoWave:
+      return 0.62 * s + 0.24 * sin(2 * t) + z * (0.3 * sin(3 * t) + 0.12 * sin(7 * t))
     case guitarWave: {
       // Display the pickup's harmonic response from dark to bright.
       return (
@@ -102,12 +114,13 @@ function frame(type: number, x: number, z: number) {
     }
     default:
       return (
-        0.52 * s + 0.48 * sin(t * 5 + 3 * z * sin(t)) * (1 + sin(t * 2 + z * 5)) * 0.58 + 0.21 * sin(8 * t - z * 7)
+        0.52 * s +
+        0.48 * sin(t * 5 + 3 * z * sin(t)) * (1 + sin(t * 2 + z * 5)) * 0.58 +
+        0.21 * sin(8 * t - z * 7)
       )
   }
 }
-const size = 1024,
-  count = 32
+const size = 1024
 const waves = shapes.map((_, type) => {
   const data = new Float32Array((count + 1) * size)
   for (let j = 0; j <= count; j++)
@@ -118,29 +131,33 @@ const waves = shapes.map((_, type) => {
   return data
 })
 const sine = Float32Array.from({ length: size }, (_, i) => sin((tau * i) / size))
-export function wave(type: number, x: number, z: number, warp: number) {
+export function wave(type: number, x: number, z: number, warp: number, table?: Float32Array) {
   x -= Math.floor(x)
   const a = (x * size) | 0
   if (type !== guitarWave) x += warp * 0.19 * sine[(a * 2) & 1023]
-  const i = Math.floor(x * size) & 1023,
+  const bank = table ?? waves[type]
+  if (!bank) return 0
+  const width = table ? padSize : size
+  const i = Math.floor(x * width) & (width - 1),
     m = Math.min(z * count, count - 0.0001)
   const j = m | 0,
     f = m - j,
-    k = j * size + i,
-    bank = waves[type]
-  const next = j * size + ((i + 1) & 1023)
-  const fraction = x * size - Math.floor(x * size)
+    k = j * width + i
+  const next = j * width + ((i + 1) & (width - 1))
+  const fraction = x * width - Math.floor(x * width)
   const a0 = bank[k] + (bank[next] - bank[k]) * fraction
-  const a1 = bank[k + size] + (bank[next + size] - bank[k + size]) * fraction
+  const a1 = bank[k + width] + (bank[next + width] - bank[k + width]) * fraction
   const y = a0 + (a1 - a0) * f
   return type === guitarWave ? 0.91 * Math.tanh(y * (0.5 + warp * warp * 4.5)) : y
 }
 export function makeSample(id: number, rate: number) {
+  if (id >= 38) return tone(id, rate)
   if (id >= 26) return drum(id, rate)
   const group = id % 5,
     variant = Math.floor(id / 5)
   const length = [
-    0.7, 0.36, 0.13, 0.34, 0.27, 1.05, 0.2, 0.45, 0.22, 0.32, 0.5, 0.5, 0.22, 0.24, 0.4, 1, 0.28, 0.75, 1.4, 0.38,
+    0.7, 0.36, 0.13, 0.34, 0.27, 1.05, 0.2, 0.45, 0.22, 0.32, 0.5, 0.5, 0.22, 0.24, 0.4, 1, 0.28, 0.75, 1.4,
+    0.38,
   ][id]
   const data = new Float32Array(Math.round(rate * length))
   let seed = 441,
@@ -159,7 +176,9 @@ export function makeSample(id: number, rate: number) {
       const freq =
         [51, 46.25, 60, 38][variant] + (variant === 3 ? 170 : 115) * Math.exp(-t * (variant === 3 ? 6 : 38))
       phase += (tau * freq) / rate
-      y = Math.tanh(sin(phase) * 1.6) * Math.exp(-t * [7, 4, 10, 4][variant]) + 0.15 * noise * Math.exp(-t * 200)
+      y =
+        Math.tanh(sin(phase) * 1.6) * Math.exp(-t * [7, 4, 10, 4][variant]) +
+        0.15 * noise * Math.exp(-t * 200)
     } else if (id === 1 || id === 11) {
       y =
         0.54 * sin(tau * (176 + 21 * variant) * t + 1.8 * (1 - Math.exp(-t * 48))) * Math.exp(-t * 24) +
@@ -188,7 +207,8 @@ export function makeSample(id: number, rate: number) {
     } else if (id === 17) y = noise * 0.42 * Math.sin((Math.PI * t) / length)
     else {
       phase +=
-        (tau * (id === 4 ? 220 + 450 * Math.exp(-t * 40) : 85 + (id === 19 ? 1800 : 960) * Math.exp(-t * 17))) /
+        (tau *
+          (id === 4 ? 220 + 450 * Math.exp(-t * 40) : 85 + (id === 19 ? 1800 : 960) * Math.exp(-t * 17))) /
         rate
       y = (sin(phase) * 0.59 + 0.23 * noise * Math.exp(-t * 155)) * Math.exp(-t * 15)
     }

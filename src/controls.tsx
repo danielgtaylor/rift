@@ -1,10 +1,19 @@
 import { X } from 'lucide-react'
-import { ModRings, destination, connect, targetLabel } from './Routing.tsx'
+import {
+  ModRings,
+  useModulation,
+  destination,
+  connect,
+  targetLabel,
+  sources,
+  sourceNames,
+  available,
+} from './Routing.tsx'
 import { useLayoutEffect, useRef, type ReactNode, type CSSProperties, type PointerEvent as PE } from 'react'
 import { ChevronDown, Power } from 'lucide-react'
 import { clamp, pct } from './model.ts'
-import { destinations, lfoColors, type Lfo } from './modulation.ts'
-import { changed, mark, wheelEdit, edit, currentPart, state as s, notify } from './store.ts'
+import { destinations, lfoColors, type ModSource } from './modulation.ts'
+import { changed, mark, wheelEdit, edit, selectedTrack, state as s, notify } from './store.ts'
 
 export const tint = (color: string) => ({ '--accent': color }) as CSSProperties
 interface Param {
@@ -22,7 +31,11 @@ interface Param {
   title?: string
   content?: boolean
 }
-export function drag(e: PE, move: (x: number, y: number, ev: PointerEvent) => void, end?: () => void) {
+export function drag(
+  e: PE,
+  move: (x: number, y: number, ev: PointerEvent) => void,
+  end?: (ev: PointerEvent) => void,
+) {
   e.preventDefault()
   const el = e.currentTarget
   el.setPointerCapture(e.pointerId)
@@ -36,7 +49,7 @@ export function drag(e: PE, move: (x: number, y: number, ev: PointerEvent) => vo
     window.removeEventListener('pointermove', run)
     window.removeEventListener('pointerup', finish)
     window.removeEventListener('pointercancel', finish)
-    end?.()
+    end?.(ev)
   }
   window.addEventListener('pointermove', run)
   window.addEventListener('pointerup', finish)
@@ -45,6 +58,7 @@ export function drag(e: PE, move: (x: number, y: number, ev: PointerEvent) => vo
 export function Knob(p: Param) {
   const { label, value, set, min = 0, max = 1, log, format = pct, reset = 0.5 } = p
   const fraction = log ? Math.log(value / min) / Math.log(max / min) : (value - min) / (max - min)
+  const motion = useModulation(p.slot, fraction)
   const put = (f: number) => {
     const pos = clamp(f),
       n = log ? min * (max / min) ** pos : min + (max - min) * pos
@@ -96,14 +110,27 @@ export function Knob(p: Param) {
             stroke="var(--accent)"
             strokeDasharray={Math.max(0.01, 276 * fraction) + ' 360'}
           />
+          {motion.liveColor && (
+            <circle
+              cx="30"
+              cy="30"
+              r="26"
+              pathLength="360"
+              stroke={motion.liveColor}
+              strokeDasharray={276 * Math.abs(motion.value - fraction) + ' 360'}
+              strokeDashoffset={-276 * Math.min(motion.value, fraction)}
+            />
+          )}
         </svg>
-        {p.slot !== undefined && <ModRings base={fraction} slot={p.slot} />}
+        {p.slot !== undefined && <ModRings motion={motion} />}
         <div className="cap" style={{ transform: 'rotate(' + (-138 + fraction * 276) + 'deg)' }}>
           <i />
         </div>
       </div>
       <span>{label}</span>
-      <b>{format(value)}</b>
+      <b style={{ color: motion.liveColor }} title={motion.liveColor && 'Base ' + format(value)}>
+        {motion.liveColor ? pct(motion.value) : format(value)}
+      </b>
     </div>
   )
 }
@@ -162,6 +189,7 @@ export function Toggle({ on, flip, label }: { on: boolean; flip: () => void; lab
 export function MenuSelect({
   label,
   list,
+  group,
   index,
   select,
   children,
@@ -169,6 +197,7 @@ export function MenuSelect({
 }: {
   label: string
   list: string[]
+  group?: ReactNode
   index: number
   select: (n: number) => void
   children?: ReactNode
@@ -182,6 +211,7 @@ export function MenuSelect({
       </span>
       <ChevronDown />
       <select aria-label={label} value={index} onChange={(e) => select(+e.target.value)}>
+        {group}
         {list.map((t, i) => (
           <option value={i} key={i}>
             {t}
@@ -194,7 +224,8 @@ export function MenuSelect({
 
 export function Routing() {
   const { x, y, index, slot } = s.routing!
-  const lfos = currentPart().lfos
+  const mods = sources()
+  const source = mods[index]!
   const panel = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     // Keep the routing controls above the keys, or beside them in landscape.
@@ -211,19 +242,20 @@ export function Routing() {
           ? editor.left + (editor.width - el.offsetWidth) / 2
           : clamp(x - 152, 10, window.innerWidth - 352)) + 'px'
       el.style.top =
-        (editor ? top + (bottom - top - el.offsetHeight) / 2 : clamp(y + 9, top, bottom - el.offsetHeight)) + 'px'
+        (editor ? top + (bottom - top - el.offsetHeight) / 2 : clamp(y + 9, top, bottom - el.offsetHeight)) +
+        'px'
     }
     place()
     window.addEventListener('resize', place)
     return () => window.removeEventListener('resize', place)
-  }, [x, y, lfos[index].routes.length])
+  }, [x, y, source.routes.length])
   const close = () => {
     s.routing = null
     notify()
   }
-  const control = (l: Lfo, id: number, target: number) => {
+  const control = (l: ModSource, id: number, target: number) => {
     const route = l.routes.find((r) => r.slot === target)
-    const name = slot === undefined ? targetLabel(target) : 'LFO ' + (id + 1)
+    const name = slot === undefined ? targetLabel(target) : sourceNames[id]
     return (
       <div key={id + '-' + target} style={tint(lfoColors[id])} className="route-line">
         <span>{name}</span>
@@ -259,8 +291,8 @@ export function Routing() {
       <div className="popover routing" role="dialog" ref={panel} style={tint(lfoColors[index])}>
         <div>
           <h3>
-            {s.song.tracks[s.part].name} ·{' '}
-            {slot === undefined ? 'LFO ' + (index + 1) + ' targets' : targetLabel(slot)}
+            {s.song.tracks[selectedTrack()].name} ·{' '}
+            {slot === undefined ? sourceNames[index] + ' targets' : targetLabel(slot)}
           </h3>
           <button onClick={close} title="Close">
             <X />
@@ -268,20 +300,29 @@ export function Routing() {
         </div>
         {slot === undefined ? (
           <>
+            {index === 2 && (
+              <p className="touch-hint">
+                Press deeper on a held key. Pitch, vibrato, volume and pan follow each note. Other targets
+                follow the strongest press.
+              </p>
+            )}
             <select aria-label="Add target" value="" onChange={(e) => connect(index, +e.target.value)}>
               <option disabled value="">
                 + Add target
               </option>
-              {destinations.map((_, i) => (
-                <option key={i} value={i} disabled={lfos[index].routes.some((r) => r.slot === i)}>
-                  {targetLabel(i)}
-                </option>
-              ))}
+              {destinations.map(
+                (_, i) =>
+                  available(index, i) && (
+                    <option key={i} value={i} disabled={source.routes.some((r) => r.slot === i)}>
+                      {targetLabel(i)}
+                    </option>
+                  ),
+              )}
             </select>
-            {lfos[index].routes.map((r) => control(lfos[index], index, r.slot))}
+            {source.routes.map((r) => control(source, index, r.slot))}
           </>
         ) : (
-          lfos.map((l, id) => control(l, id, slot))
+          mods.map((l, id) => l && control(l, id, slot))
         )}
       </div>
     </>

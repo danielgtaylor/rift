@@ -12,7 +12,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "icons": "node tools/icons.mjs",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node desktop/build-trackpad.mjs",
     "build:web": "tsc --noEmit && node tablet/package.mjs --web-only",
     "start": "npm run build && electron .",
     "package:tablet": "tsc --noEmit && node tablet/package.mjs",
@@ -22,6 +22,7 @@
   "dependencies": {
     "@fontsource-variable/space-grotesk": "^5.3.1",
     "@fontsource-variable/inter": "^5.2.5",
+    "fflate": "^0.8.4",
     "lucide-react": "^1.0.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"

@@ -1,28 +1,25 @@
 import { touch } from './layout.ts'
 import { isClip } from './drums.ts'
 import type { Synth } from './synth.ts'
-import processorUrl from './processor.ts?worker&url'
+import type { ExportKind } from './export.ts'
 import renderUrl from './render-worker.ts?worker&url'
 import { makeSample } from './sound.ts'
-import { type Song } from './model.ts'
+import { padTables } from './wavetable.ts'
+import { type PunchEvent, type Song } from './model.ts'
 
 export const rate = 48000
-// The offline iPad bundle carries both worker scripts inside the document.
-function scriptUrl(id: string, file: string) {
-  const source = document.getElementById(id)?.textContent
-  return source ? URL.createObjectURL(new Blob([source], { type: 'text/javascript' })) : file
-}
-const worklet = scriptUrl('processor', processorUrl)
-const renderer = scriptUrl('render-worker', renderUrl)
+// The one-file web and tablet builds carry the audio engine inline.
+const inline = document.getElementById('render-worker')?.textContent
+const engineUrl = inline ? URL.createObjectURL(new Blob([inline], { type: 'text/javascript' })) : renderUrl
 
 interface ShareBridge {
-  postMessage(data: { name: string; audio: string }): Promise<void>
+  postMessage(data: { name: string; data: string }): Promise<void>
 }
 export const nativeShare = (
   window as Window & {
-    webkit?: { messageHandlers?: { shareWav?: ShareBridge } }
+    webkit?: { messageHandlers?: { shareFile?: ShareBridge } }
   }
-).webkit?.messageHandlers?.shareWav
+).webkit?.messageHandlers?.shareFile
 
 export const samples: Float32Array[] = []
 export function sampleData(id: number) {
@@ -30,10 +27,17 @@ export function sampleData(id: number) {
 }
 class Audio {
   visual = {
-    glitch: '',
-    glitchStep:0,
-    heads: [] as { track: number; position: number; note?: number }[],
+    glitches: [] as { cut: string; step: number }[],
+    pressure: [] as number[],
+    values: [] as Float32Array[],
+    heads: [] as { track: number; position: number; note?: number; pressure: number }[],
+    punch: undefined as PunchEvent | undefined,
     parts: [] as ReturnType<Synth['visual']>[],
+  }
+  private visualListeners = new Set<() => void>()
+  subscribeVisual = (listener: () => void) => {
+    this.visualListeners.add(listener)
+    return () => this.visualListeners.delete(listener)
   }
   context?: AudioContext
   analyser?: AnalyserNode
@@ -62,7 +66,7 @@ class Audio {
   }
   async setup() {
     const context = (this.context = new AudioContext({ latencyHint: 'interactive', sampleRate: rate }))
-    await context.audioWorklet.addModule(worklet)
+    await context.audioWorklet.addModule(engineUrl)
     const node = (this.node = new AudioWorkletNode(context, 'instrument', {
       numberOfInputs: 0,
       numberOfOutputs: 1,
@@ -71,13 +75,16 @@ class Audio {
     node.onprocessorerror = () => this.onError?.('Audio engine stopped. Reload Rift to restart it.')
     node.port.onmessage = ({ data }) => {
       if (data.pcm) this.onCapture?.(data.pcm, data.done)
-      else if (data.display) this.visual = data
-      else this.onStep?.(data.step, data.pattern, data.mask, data.when)
+      else if (data.display) {
+        this.visual = data
+        this.visualListeners.forEach((listener) => listener())
+      } else this.onStep?.(data.step, data.pattern, data.mask, data.when)
     }
     this.analyser = context.createAnalyser()
     this.analyser.fftSize = 2048
     node.connect(this.analyser).connect(context.destination)
-    node.port.postMessage({ type: 'sync', song: this.song })
+    this.tables = []
+    this.sync(this.song)
     samples.forEach((buffer, id) => {
       if (isClip(id) && buffer) node.port.postMessage({ type: 'sample', id, buffer })
     })
@@ -99,9 +106,19 @@ class Audio {
     if (this.node) post()
     else void this.wake().then(post)
   }
+  private tables: Float32Array[] = []
   sync(song: Song) {
     this.song = song
-    this.node?.port.postMessage({ type: 'sync', song })
+    if (!this.node) return
+    // Analyze recordings off the audio thread. Knob moves only send the
+    // song, while a new or trimmed source also sends its changed table.
+    const updates: Float32Array[] = []
+    const tables = padTables(song, rate, sampleData)
+    tables.forEach((bank, pad) => {
+      if (bank !== this.tables[pad]) updates[pad] = bank
+    })
+    this.tables = tables
+    this.node.port.postMessage({ type: 'sync', song, tables: updates })
   }
   async decode(blob: Blob) {
     await this.wake()
@@ -114,39 +131,41 @@ class Audio {
     }
     return mono
   }
-  export(song: Song) {
+  export(song: Song, kind: ExportKind) {
     return new Promise<void>((resolve, reject) => {
-      const worker = new Worker(renderer, { type: import.meta.env.DEV ? 'module' : 'classic' })
+      const worker = new Worker(engineUrl, { type: import.meta.env.DEV ? 'module' : 'classic' })
       worker.onerror = (e) => {
         worker.terminate()
         reject(e)
       }
       worker.onmessage = ({ data }) => {
         worker.terminate()
-        const wav = new Blob([data], { type: 'audio/wav' })
-        const name = song.name + ' - ' + (song.chain ? 'Chain' : 'ABCD'[song.pattern]) + '.wav'
-        saveWav(wav, name).then(resolve, reject)
+        saveFile(new Blob([data.bytes], { type: data.type }), data.name).then(resolve, reject)
       }
-      worker.postMessage({ song, samples, rate })
+      const clips: Float32Array[] = []
+      if (kind !== 'midi') {
+        for (const { sample } of song.tracks) if (isClip(sample)) clips[sample] = samples[sample]
+      }
+      worker.postMessage({ song, samples: clips, rate, kind })
     })
   }
 }
 export const audio = new Audio()
 
-export function saveWav(wav: Blob, name: string) {
+export function saveFile(file: Blob, name: string) {
   return new Promise<void>((resolve, reject) => {
     if (nativeShare) {
       const reader = new FileReader()
       reader.onerror = () => reject(reader.error)
       reader.onload = () => {
-        const audio = String(reader.result).split(',')[1]
-        nativeShare.postMessage({ name, audio }).then(resolve, reject)
+        const data = String(reader.result).split(',')[1]
+        nativeShare.postMessage({ name, data }).then(resolve, reject)
       }
-      reader.readAsDataURL(wav)
+      reader.readAsDataURL(file)
       return
     }
     const a = document.createElement('a')
-    a.href = URL.createObjectURL(wav)
+    a.href = URL.createObjectURL(file)
     a.download = name
     a.click()
     setTimeout(() => URL.revokeObjectURL(a.href), 10000)

@@ -1,4 +1,13 @@
-Rift · Amp Stack guitar source
+Rift · Piano and guitar sources
+
+Upright Piano KW, FreePats, 2022-02-21
+https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html#UprightKW
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Gonzalo and Roberto recorded a Kawai upright in January 2017. Roberto
+prepared the original sound bank. Rift uses nine soft attacks, trimmed
+and downmixed to mono 16 kHz PCM with a faded tail.
+
 
 FSBS Electric Guitar Direct (bridge), FreePats, 2022-09-11
 https://freepats.zenvoid.org/ElectricGuitar/clean-electric-guitar.html#FSBS_Direct

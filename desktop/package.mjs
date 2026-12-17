@@ -11,7 +11,7 @@ const paths = await packager({
   electronVersion: version,
   appBundleId: 'studio.rift.instrument',
   icon: process.platform === 'darwin' ? 'desktop/rift.icns' : undefined,
-  asar: true,
+  asar: { unpack: '**/*.node' },
   ignore: /^\/(?!(dist|desktop|package\.json)(\/|$))/,
   prune: false,
   extendInfo: { NSMicrophoneUsageDescription: 'Record a sound into a sampler pad.' },

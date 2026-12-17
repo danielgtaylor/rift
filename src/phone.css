@@ -181,6 +181,15 @@ main.phone {
   min-width: 36px;
   height: 100%;
 }
+.phone-strip .wide-done {
+  padding: 0 12px;
+  color: var(--aqua);
+  font-weight: 650;
+}
+.phone .mini-grid strong {
+  font-size: 11px;
+  line-height: 1.1;
+}
 .phone-strip .mini-grid {
   flex: 1;
   gap: 8px;
@@ -418,6 +427,9 @@ main.phone {
   overflow: hidden;
 }
 .phone .sample-pads span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -605,6 +617,59 @@ main.phone {
 .phone .dialog header {
   margin-bottom: 12px;
   padding: 0 0 8px;
+}
+@media (max-height: 610px) {
+  .phone .dialog:has(.copy-sample) {
+    padding: 10px 13px;
+  }
+  .phone .dialog:has(.copy-sample) header {
+    margin-bottom: 6px;
+    padding-bottom: 3px;
+  }
+  .phone .copy-from {
+    margin-bottom: 6px;
+  }
+  .phone .copy-sample p {
+    margin: 6px 0;
+    line-height: 1.4;
+  }
+  .phone .copy-sample .primary {
+    margin-top: 10px;
+  }
+}
+@media (max-height: 540px) and (min-width: 520px) {
+  .phone .dialog:has(.copy-sample) {
+    width: min(94vw, 700px);
+  }
+  .phone .copy-sample {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    column-gap: 16px;
+  }
+  .phone .copy-to,
+  .phone .copy-target {
+    grid-column: 2;
+    margin-top: 0;
+  }
+  .phone .copy-target {
+    margin-top: 4px;
+    padding: 8px;
+    gap: 6px;
+  }
+  .phone .copy-from {
+    grid-area: 1 / 1;
+  }
+  .phone .copy-sample .seg {
+    grid-area: 2 / 1;
+    align-self: center;
+  }
+  .phone .copy-sample p {
+    grid-area: 3 / 1 / 5 / 2;
+  }
+  .phone .copy-sample .primary {
+    grid-area: 5 / 1;
+    margin-top: 4px;
+  }
 }
 .phone .library-dialog .presets {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -840,7 +905,7 @@ main.phone.wide {
   .phone .sampler {
     gap: 4px;
   }
-  .phone .sample-pads .pad-mode {
+  .phone .sampler .sample-pads .pad-mode {
     display: none;
   }
   .phone .sampler .sample-graph {

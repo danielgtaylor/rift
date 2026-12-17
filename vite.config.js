@@ -5,6 +5,7 @@ const runtime = [
   'react',
   'react-dom',
   'scheduler',
+  'fflate',
   'lucide-react',
   '@fontsource-variable/inter',
   '@fontsource-variable/space-grotesk',

@@ -1,7 +1,26 @@
-import { clamp, guitarWave, type Patch, type Track } from './model.ts'
+import {
+  clamp,
+  celloWave,
+  guitarWave,
+  pianoWave,
+  type Patch,
+  type Track,
+  type PressureCurve,
+} from './model.ts'
+import { Bow } from './cello.ts'
+import { Hammer } from './piano.ts'
 import { Pick, Stack } from './guitar.ts'
-import { Modulation, filterSlot, envelopeSlot, pitchSlot, panSlot, volumeSlot } from './modulation.ts'
+import {
+  Expression,
+  Modulation,
+  filterSlot,
+  envelopeSlot,
+  pitchSlot,
+  panSlot,
+  volumeSlot,
+} from './modulation.ts'
 import { wave, tau } from './sound.ts'
+import { padWave } from './wavetable.ts'
 
 const unisonOffset = 0.111
 
@@ -33,6 +52,7 @@ interface Voice {
   id: string | undefined
   note: number
   velocity: number
+  expression: Expression
   age: number
   gate: number
   release: number
@@ -48,6 +68,8 @@ interface Voice {
   seed: number
   stroke: number
   picks?: Pick[]
+  hammers?: Hammer[]
+  bows?: Bow[]
 }
 
 // Source-specific excitation and decay use elapsed note time. String modes lose
@@ -57,10 +79,13 @@ function oscillator(id: number, phase: number, position: number, warp: number, v
   const t = phase * tau
   switch (id) {
     case 8:
-      return Math.sin(t + (0.13 + position * 4.6) * Math.exp(-seconds * (1.5 + warp * 7)) * Math.sin(t * 3.51))
+      return Math.sin(
+        t + (0.13 + position * 4.6) * Math.exp(-seconds * (1.5 + warp * 7)) * Math.sin(t * 3.51),
+      )
     case 9:
       return (
-        wave(9, phase, position * Math.exp(-seconds * (2 + warp * 17)), 0) * Math.exp(-seconds * (0.71 + warp * 3))
+        wave(9, phase, position * Math.exp(-seconds * (2 + warp * 17)), 0) *
+        Math.exp(-seconds * (0.71 + warp * 3))
       )
     case 12:
       return Math.sin(
@@ -84,6 +109,7 @@ function oscillator(id: number, phase: number, position: number, warp: number, v
 }
 
 export class Synth {
+  tables: Float32Array[] = []
   amps: Stack[]
   ampTail = 0
   ampTrace = new Float32Array(1024)
@@ -114,7 +140,16 @@ export class Synth {
   levels = [0, 0]
   increment = new Float64Array(16)
   pan = new Float32Array(16)
-  note(note: number, velocity: number, id: string, gate: number, bend: number, bendStart: number, rate: number) {
+  note(
+    note: number,
+    velocity: number,
+    id: string,
+    gate: number,
+    bend: number,
+    bendStart: number,
+    rate: number,
+    curve?: PressureCurve | null,
+  ) {
     if (this.voices.length >= 16) this.voices.shift()
     const phases = new Float64Array(16)
     for (let k = 0; k < 16; k++) phases[k] = (k % 8) * unisonOffset
@@ -122,6 +157,7 @@ export class Synth {
     this.voices.push({
       note,
       velocity,
+      expression: new Expression(curve),
       id,
       age: 0,
       gate,
@@ -153,6 +189,12 @@ export class Synth {
   // Resolve parameters every 16 audio frames, independently of UI refresh.
   control(p: Patch, track: Track, beat: number, rate: number, bend: number, mod: number, tilt = 0) {
     this.modulation.update(p.lfos, beat, 16 / rate)
+    let pressure = 0
+    for (const v of this.voices) {
+      v.expression.update(track.aftertouch, rate, v.age, v.gate)
+      pressure = Math.max(pressure, v.expression.pressure)
+    }
+    this.modulation.applyPressure(track.aftertouch, pressure)
     const m = this.modulation.values,
       f = p.filter,
       e = p.env
@@ -164,11 +206,13 @@ export class Synth {
     let peak = 0
     for (const v of this.voices) {
       peak = Math.max(peak, v.level)
-      if (v.gate === Infinity) v.pitch = v.frequency * 2 ** (tilt / 12)
-      else if (v.bend) {
-        const t = clamp((v.age / Math.max(1, v.gate) - v.bendStart) / (1 - v.bendStart))
-        v.glide = v.bend * t * t * (3 - 2 * t)
-        v.pitch = v.frequency * 2 ** (v.glide / 12)
+      if (v.gate === Infinity) v.pitch = v.frequency * 2 ** ((tilt + v.expression.pitch) / 12)
+      else if (v.bend || (v.expression.curve && v.age < v.gate)) {
+        if (v.bend) {
+          const t = clamp((v.age / Math.max(1, v.gate) - v.bendStart) / (1 - v.bendStart))
+          v.glide = v.bend * t * t * (3 - 2 * t)
+        }
+        v.pitch = v.frequency * 2 ** ((v.glide + v.expression.pitch) / 12)
       }
     }
     const c = filterSlot
@@ -236,7 +280,9 @@ export class Synth {
           continue
         }
       }
-      const amp = v.level * v.velocity * 0.23,
+      const amp = v.level * v.velocity * 0.23 * v.expression.gain,
+        panL = 1 - Math.max(0, v.expression.pan),
+        panR = 1 + Math.min(0, v.expression.pan),
         seconds = v.age / rate
       for (let o = 0; o < 2; o++) {
         const osc = p.oscs[o]
@@ -244,7 +290,23 @@ export class Synth {
         const gain = amp * this.levels[o],
           z = this.positions[o],
           warp = this.warp[o]
-        const pitch = osc.wave === 14 ? v.pitch * (1 + z * 4 * Math.exp(-seconds * (32 + warp * 95))) : v.pitch
+        const pitch =
+          osc.wave === 14 ? v.pitch * (1 + z * 4 * Math.exp(-seconds * (32 + warp * 95))) : v.pitch
+        if (osc.wave === pianoWave || osc.wave === celloWave) {
+          const source =
+            osc.wave === pianoWave
+              ? ((v.hammers ??= [])[o] ??= new Hammer(v.note + osc.tune))
+              : ((v.bows ??= [])[o] ??= new Bow(v.note + osc.tune))
+          for (let u = 0; u < osc.voices; u++) {
+            const idx = o * 8 + u
+            const phase = v.phases[idx] - u * unisonOffset - o * 0.29
+            const signal = gain * source.read(u, phase, v.velocity, z, warp)
+            l += signal * (1 - this.pan[idx]) * panL
+            r += signal * (1 + this.pan[idx]) * panR
+            v.phases[idx] += this.increment[idx] * pitch
+          }
+          continue
+        }
         if (osc.wave === guitarWave) {
           const picks = (v.picks ??= [])
           const pick = (picks[o] ??= new Pick(v.note + osc.tune, v.stroke + o, v.velocity))
@@ -252,17 +314,21 @@ export class Synth {
             const idx = o * 8 + u
             const phase = v.phases[idx] - u * unisonOffset - o * 0.29
             const signal = gain * pick.read(u, phase, seconds, z, warp)
-            guitarL += signal * (1 - this.pan[idx])
-            guitarR += signal * (1 + this.pan[idx])
+            guitarL += signal * (1 - this.pan[idx]) * panL
+            guitarR += signal * (1 + this.pan[idx]) * panR
             v.phases[idx] += this.increment[idx] * pitch
           }
           continue
         }
         for (let u = 0; u < osc.voices; u++) {
           const idx = o * 8 + u
-          const signal = gain * oscillator(osc.wave, v.phases[idx], z, warp, v, seconds)
-          l += signal * (1 - this.pan[idx])
-          r += signal * (1 + this.pan[idx])
+          const signal =
+            gain *
+            (osc.wave >= padWave
+              ? wave(osc.wave, v.phases[idx], z, warp, this.tables[osc.wave - padWave])
+              : oscillator(osc.wave, v.phases[idx], z, warp, v, seconds))
+          l += signal * (1 - this.pan[idx]) * panL
+          r += signal * (1 + this.pan[idx]) * panR
           v.phases[idx] += this.increment[idx] * pitch
         }
       }
@@ -296,7 +362,13 @@ export class Synth {
       cycles: this.modulation.cycles,
       cutoff: this.cutoff,
       values: this.modulation.values,
-      voices: this.voices.map(({ stage, progress, level, note }) => ({ stage, progress, level, note })),
+      voices: this.voices.map(({ stage, progress, level, note, expression }) => ({
+        stage,
+        progress,
+        level,
+        note,
+        pressure: expression.curve ? expression.pressure : 0,
+      })),
     }
   }
 }
