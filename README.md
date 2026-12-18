@@ -1,18 +1,12 @@
 # Rift
 
-[**Play Rift in your browser**](https://danielgtaylor.github.io/rift/) · [Play on a phone](#play-on-a-phone) · [Install on iPad](#install-on-ipad) · [Build from source](#development)
+[**Play Rift in your browser**](https://danielgtaylor.github.io/rift/) · [**Download for Mac** (Apple silicon)](https://github.com/danielgtaylor/rift/releases/latest/download/Rift-Apple-Silicon.zip) · [Release notes](https://github.com/danielgtaylor/rift/releases)
 
 Rift is a polyphonic wavetable synth, sampler and step sequencer for desktop, tablets and phones. Layer two independent synths and five sample tracks, draw modulation, punch in glitch effects and export WAVs and MIDI. The audio engine runs locally. No account or plug-ins required.
 
+[Install on Mac](#install-on-mac) · [Play on a phone](#play-on-a-phone) · [Install on iPad](#install-on-ipad) · [Build from source](#development)
+
 ![Rift playing Sunroof with the oscillator, filter spectrum, effects, sequencer and keyboard visible](docs/rift.png)
-
-## What’s new in 1.8
-
-**1.8.1** adds slide aftertouch on phones and tablets. Hold a chord in Sunroof and slide one finger up to hear the sound change. Slide back to ease off. Tap lower on the key for a louder attack. Repeated taps on keys and pads also suppress the iPad magnifier.
-
-Try **Cup Club** to hear one tap become a drum kit, a chromatic instrument and a wavetable. All 15 demos include four editable bars. Record aftertouch and Punch FX, shape each track with its own effects, then export a WAV, individual tracks or MIDI. On touch screens, selecting a one-shot puts five playable sample pads under your fingers.
-
-**Upgrading from 1.7** — Open Rift online, give it a few seconds, then reopen it. Your last project can open first. Tap its name to see the new demos. Older mixes can sound different because each track now processes its own copy of the previous shared effects. The [touch preview](https://danielgtaylor.github.io/rift/preview/) keeps a separate local library.
 
 ## Play your first loop
 
@@ -56,6 +50,12 @@ Tap the current project name and choose **New beat** for an empty four-bar proje
 Open **Projects & demos** to see your saved projects and fifteen demos. The two lines in each preview show the melody and bass across all four bars. Each demo loads the entire arrangement and keeps your master volume. **Return to draft** brings back the last unsaved project you left, even after browsing several demos and reopening Rift. **Earlier drafts** lists up to two more. Save a named project with **⌘S** to keep it permanently on this device.
 
 Choose **Lead sound** or **Bass sound** to change a single instrument while keeping your beat and samples. **Wave** changes just the selected oscillator. Undo with **⌘Z**.
+
+## Install on Mac
+
+On an Apple silicon Mac running macOS 12 or later, [download the latest ZIP](https://github.com/danielgtaylor/rift/releases/latest/download/Rift-Apple-Silicon.zip), unzip it and drag **Rift.app** into **Applications**. Quit Rift before replacing an older copy.
+
+Rift is signed locally and hasn't been notarized by Apple. If macOS blocks the first launch, review [Apple’s guidance on opening downloaded apps](https://support.apple.com/en-us/102445). You can also [play in your browser](https://danielgtaylor.github.io/rift/). The Mac app and browser keep separate project libraries.
 
 ## Play on a phone
 
@@ -188,10 +188,14 @@ Use Node.js 24 and npm. Run `npm ci`, then choose a command. The native Mac trac
 | `npm run icons` | On macOS with librsvg installed, rebuild the app icons from [the synth artwork](tools/icon.svg) and [the small favicon](public/rift.svg). The generated files are checked in. |
 | `npm run build:web` | Create the installable web app in `dist-web/`. Serve it over HTTPS or localhost. |
 | `npm start` | Build and launch the Electron desktop app. |
-| `npm run package` | Package for the current OS and CPU. The macOS build uses local signing and has no notarization. |
+| `npm run package` | Package for the current OS and CPU. On Apple silicon, sign and verify the app locally and create `release/<version>/Rift-Apple-Silicon.zip`. |
 | `npm run package:tablet` | On macOS, generate the standalone iPad Xcode project and zipped web app. |
 
 For the standalone iPad app, open the generated `release/<version>/Rift-iPad/Rift.xcodeproj` and select a signing team and your device in Xcode. Rebuilding the same release keeps the selected team. [Apple’s Personal Team limits](https://developer.apple.com/help/account/basics/about-your-developer-account) apply to free device signing.
+
+### GitHub releases
+
+Publish each stable version as a `v<version>` tag with its release notes. Attach `Rift-Apple-Silicon.zip` before marking the release latest. Keep the filename unchanged so the [permanent Mac download](https://github.com/danielgtaylor/rift/releases/latest/download/Rift-Apple-Silicon.zip) follows each [new release](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases).
 
 ### GitHub Pages
 
