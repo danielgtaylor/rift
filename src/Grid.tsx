@@ -29,6 +29,7 @@ import {
   state as s,
   notify,
   mark,
+  gesture,
   wheelEdit,
   changed,
   edit,
@@ -339,11 +340,11 @@ function NoteEdge({ cell, row }: { cell: Step; row: number }) {
           (strip.querySelector('.step:last-child')!.getBoundingClientRect().right -
             strip.querySelector('.step')!.getBoundingClientRect().left) /
           16
-        mark()
+        const begin = gesture()
         drag(
           e,
           (dx, dy, ev) => {
-            cell.gate =
+            const length =
               Math.abs(dx) <= 3
                 ? gate
                 : clamp(
@@ -351,8 +352,12 @@ function NoteEdge({ cell, row }: { cell: Step; row: number }) {
                     0.0625,
                     16,
                   )
-            cell.bend = Math.abs(dy) <= 3 ? bend : clamp(bend - Math.round(dy / 6), -24, 24)
-            setHint(Number(cell.gate.toFixed(2)) + ' steps · ' + signed(cell.bend) + ' st')
+            const slide = Math.abs(dy) <= 3 ? bend : clamp(bend - Math.round(dy / 6), -24, 24)
+            setHint(Number(length.toFixed(2)) + ' steps · ' + signed(slide) + ' st')
+            if (length === cell.gate && slide === cell.bend) return
+            begin()
+            cell.gate = length
+            cell.bend = slide
             changed()
           },
           () => {
@@ -361,12 +366,13 @@ function NoteEdge({ cell, row }: { cell: Step; row: number }) {
           },
         )
       }}
-      onDoubleClick={() =>
+      onDoubleClick={() => {
+        if (cell.gate === 1 && cell.bend === 0) return
         edit(() => {
           cell.gate = 1
           cell.bend = 0
         })
-      }
+      }}
     >
       {hint && <b>{hint}</b>}
     </span>
@@ -940,13 +946,21 @@ export function Grid({ phone = false }: { phone?: boolean }) {
                     onWheel={(e) => {
                       if (!cell) return
                       wheelEdit(cell, e, (delta) => {
-                        if (!pitched || e.shiftKey)
-                          cell.velocity = clamp(cell.velocity + delta * 0.05, 0.05, 1)
-                        else {
-                          cell.notes = cell.notes.map((n) => clamp(n + delta, 12, 108))
-                          if (melodic) lastNote[t] = cell.notes[0]
+                        if (!pitched || e.shiftKey) {
+                          const velocity = clamp(cell.velocity + delta * 0.05, 0.05, 1)
+                          if (velocity === cell.velocity) return
+                          return () => {
+                            cell.velocity = velocity
+                            if (!s.playing) preview(t, cell)
+                          }
                         }
-                        if (!s.playing) preview(t, cell)
+                        const notes = cell.notes.map((n) => clamp(n + delta, 12, 108))
+                        if (notes.every((n, i) => n === cell.notes[i])) return
+                        return () => {
+                          cell.notes = notes
+                          if (melodic) lastNote[t] = notes[0]
+                          if (!s.playing) preview(t, cell)
+                        }
                       })
                     }}
                   >

@@ -21,19 +21,21 @@ export const nativeShare = (
   }
 ).webkit?.messageHandlers?.shareFile
 
+const unavailable = 'Could not start audio. Press Play to try again.'
 export const samples: Float32Array[] = []
 export function sampleData(id: number) {
   return (samples[id] ??= makeSample(id, rate))
 }
+const silent = () => ({
+  glitches: [] as { cut: string; step: number }[],
+  pressure: [] as number[],
+  values: [] as Float32Array[],
+  heads: [] as { track: number; position: number; note?: number; pressure: number }[],
+  punch: undefined as PunchEvent | undefined,
+  parts: [] as ReturnType<Synth['visual']>[],
+})
 class Audio {
-  visual = {
-    glitches: [] as { cut: string; step: number }[],
-    pressure: [] as number[],
-    values: [] as Float32Array[],
-    heads: [] as { track: number; position: number; note?: number; pressure: number }[],
-    punch: undefined as PunchEvent | undefined,
-    parts: [] as ReturnType<Synth['visual']>[],
-  }
+  visual = silent()
   private visualListeners = new Set<() => void>()
   subscribeVisual = (listener: () => void) => {
     this.visualListeners.add(listener)
@@ -64,15 +66,19 @@ class Audio {
       // An unavailable or read-only Audio Session API must not prevent Web Audio startup.
     }
   }
-  async setup() {
+  private async setup() {
     const context = (this.context = new AudioContext({ latencyHint: 'interactive', sampleRate: rate }))
     await context.audioWorklet.addModule(engineUrl)
+    if (this.context !== context) return
     const node = (this.node = new AudioWorkletNode(context, 'instrument', {
       numberOfInputs: 0,
       numberOfOutputs: 1,
       outputChannelCount: [2],
     }))
-    node.onprocessorerror = () => this.onError?.('Audio engine stopped. Reload Rift to restart it.')
+    node.onprocessorerror = () => {
+      if (this.node !== node) return
+      this.shutDown('Audio engine stopped. Press Play to restart it.')
+    }
     node.port.onmessage = ({ data }) => {
       if (data.pcm) this.onCapture?.(data.pcm, data.done)
       else if (data.display) {
@@ -85,26 +91,66 @@ class Audio {
     node.connect(this.analyser).connect(context.destination)
     this.tables = []
     this.sync(this.song)
+    // A rebuilt engine starts with the click off, whatever the button shows.
+    if (this.metro) node.port.postMessage({ type: 'metro', on: true })
     samples.forEach((buffer, id) => {
       if (isClip(id) && buffer) node.port.postMessage({ type: 'sample', id, buffer })
     })
   }
-  wake() {
-    this.ready ??= this.setup().catch((err) => {
-      this.onError?.('Could not start audio. ' + err.message)
-      console.error(err)
-    })
-    if (this.context && this.context.state !== 'running') void this.context.resume()
+  private retryAt = 0
+  private metro = false
+  // Release a broken or half-built context, so that a later attempt starts clean.
+  private shutDown(message: string) {
+    this.node?.port.close()
+    void this.context?.close().catch(() => {})
+    this.context = this.analyser = this.node = this.ready = undefined
+    this.tables = []
+    this.retryAt = performance.now() + 1000
+    this.visual = silent()
+    this.visualListeners.forEach((listener) => listener())
+    this.onError?.(message)
+    // The worklet can no longer send its final block. Keep any PCM already
+    // received and release the recorder, even if Stop was already pressed.
+    this.onCapture?.(new Int16Array(), true)
+  }
+  // After a failure, only an explicit request for audio retries setup.
+  wake(playing = true) {
+    if (!this.ready) {
+      if (this.retryAt && (!playing || performance.now() < this.retryAt)) return
+      const ready = this.setup().catch((err) => {
+        if (this.ready !== ready) return
+        console.error(err)
+        this.shutDown(unavailable)
+      })
+      this.ready = ready
+    }
+    const context = this.context
+    if (context && context.state !== 'running') {
+      void context.resume().catch((err) => {
+        if (this.context !== context) return
+        console.error(err)
+        this.shutDown(unavailable)
+      })
+    }
     return this.ready
   }
   send(type: string, payload: object = {}) {
-    if (type === 'start' || type === 'resume' || type === 'note' || type === 'hit') {
+    const playing = type === 'start' || type === 'resume' || type === 'note' || type === 'hit'
+    if (type === 'metro') this.metro = (payload as { on: boolean }).on
+    if (playing) {
       this.syncSession()
       if (this.node && this.context?.state !== 'running') void this.wake()
     }
     const post = () => this.node?.port.postMessage({ type, ...payload })
-    if (this.node) post()
-    else void this.wake().then(post)
+    if (this.node) return post()
+    const ready = this.wake(playing)
+    if (ready) {
+      void ready.then(() => {
+        if (this.ready === ready) post()
+      })
+    } else if (playing) {
+      this.onError?.(unavailable)
+    }
   }
   private tables: Float32Array[] = []
   sync(song: Song) {
@@ -121,8 +167,10 @@ class Audio {
     this.node.port.postMessage({ type: 'sync', song, tables: updates })
   }
   async decode(blob: Blob) {
-    await this.wake()
-    const buffer = await this.context!.decodeAudioData(await blob.arrayBuffer())
+    await this.wake(false)
+    // A captured sample can still be decoded if the live worklet stopped.
+    const decoder = this.context ?? new OfflineAudioContext(1, 1, rate)
+    const buffer = await decoder.decodeAudioData(await blob.arrayBuffer())
     if (buffer.duration > 60) throw Error('Please load a clip under 60 seconds.')
     const mono = new Float32Array(buffer.length)
     for (let c = 0; c < buffer.numberOfChannels; c++) {

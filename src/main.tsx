@@ -31,7 +31,7 @@ import { audio, nativeShare } from './audio.ts'
 import {
   state as s,
   notify,
-  mark,
+  gesture,
   wheelEdit,
   changed,
   edit,
@@ -58,7 +58,8 @@ import {
   writerAction,
   flushAutosave,
 } from './store.ts'
-import { presets, synthCount, clamp, pianoKeys, pct, defaultVolume } from './model.ts'
+import { presets, synthCount, clamp, pct, defaultVolume } from './model.ts'
+import { keyCode, keyId, padCodes, pianoCodes, punchSlot } from './keys.ts'
 import { Scope } from './Visuals.tsx'
 import { Grid, StepEditor } from './Grid.tsx'
 import { Source, Modulators, Effects, CopySample, clipDrop } from './Panels.tsx'
@@ -144,15 +145,19 @@ function Topbar({ phone }: { phone: boolean }) {
       <div
         className="tempo"
         title="Tempo · Drag or scroll · Double-click to enter BPM"
-        onWheel={(e) => wheelEdit(song, e, (delta) => (song.bpm = clamp(song.bpm + delta, 50, 220)))}
+        onWheel={(e) =>
+          wheelEdit(song, e, (delta) => {
+            const next = clamp(song.bpm + delta, 50, 220)
+            if (next !== song.bpm) return () => (song.bpm = next)
+          })
+        }
         onPointerDown={(e) => {
           const init = song.bpm
-          let moved = false
+          const begin = gesture()
           drag(e, (x, y) => {
             const next = clamp(Math.round(init + (x - y) / 2), 50, 220)
             if (song.bpm === next) return
-            if (!moved) mark()
-            moved = true
+            begin()
             song.bpm = next
             changed()
           })
@@ -711,6 +716,8 @@ window.addEventListener('keyup', flushAutosave)
 window.addEventListener('keydown', (e) => {
   if (s.take || e.defaultPrevented) return
   const key = e.key.toLowerCase()
+  const code = keyCode(e)
+  const slot = punchSlot(code)
   if (key === 'escape') {
     if (s.choosePad >= 0) {
       s.choosePad = -1
@@ -738,10 +745,11 @@ window.addEventListener('keydown', (e) => {
     return
   }
   // A focused native menu also uses repeated printable keys for type-ahead.
-  if (
-    key === ' ' ||
-    (e.target instanceof HTMLSelectElement && key.length === 1 && (pianoKeys + 'rzxcvb1234[]').includes(key))
-  )
+  const octave = code === 'BracketLeft' ? -1 : code === 'BracketRight' ? 1 : 0
+  const pad = padCodes.indexOf(code)
+  const pitch = pianoCodes.indexOf(code)
+  const plays = slot >= 0 || pad >= 0 || pitch >= 0
+  if (key === ' ' || (e.target instanceof HTMLSelectElement && (plays || octave || code === 'KeyR')))
     e.preventDefault()
   if (e.repeat) return
   if (
@@ -757,15 +765,16 @@ window.addEventListener('keydown', (e) => {
     }
   }
   if (key === ' ') e.shiftKey ? stop() : play()
-  else if (key === 'r') record()
-  else if (key === '[' || key === ']') changeOctave(key === '[' ? -1 : 1)
-  else if ('zxcvb'.includes(key)) hit('zxcvb'.indexOf(key) + synthCount)
-  else if ('1234'.includes(key)) punch(Number(key) - 1)
-  else if (pianoKeys.includes(key)) noteOn(firstKey() + pianoKeys.indexOf(key), e.code)
+  else if (code === 'KeyR') record()
+  else if (octave) changeOctave(octave)
+  else if (pad >= 0) hit(pad + synthCount)
+  else if (slot >= 0) punch(slot, keyId(e))
+  else if (pitch >= 0) noteOn(firstKey() + pitch, keyId(e))
 })
 window.addEventListener('keyup', (e) => {
-  noteOff(e.code)
-  if (s.punch >= 0 && s.punch === Number(e.key) - 1) punch(-1)
+  const id = keyId(e)
+  noteOff(id)
+  if (id === s.punchOwner) punch(-1)
 })
 connectPressure()
 window.addEventListener('blur', panic)

@@ -133,7 +133,7 @@ The oscillator follows the pad's audio, trim handles and Reverse setting. Replac
 - Drag the point on the filter to set cutoff and resonance. Its background spectrum shows the master output. In **Envelope**, pull the peak right for a slower attack. Drag the middle point sideways for decay and vertically for sustain. Pull the last point left for a longer release.
 - Drag knobs vertically, hold **Shift** for small adjustments, or double-click to reset. Click an effect icon to switch it on, click the name for parameters, and drag its dotted handle to reorder it. Raising either Mix control enables the effect. The power button in the Effects header bypasses just that track.
 - For a heavy bass, select **Bass**, open **Effects → Distortion**, choose **Growl**, and drag **LFO 2** onto **Tone**. Try **Fold** for a harsher texture. **Classic** keeps the original soft saturation.
-- Play the on-screen keyboard or the computer keys shown on it. Use **[** and **]** to change octave. Use the settings button to connect MIDI inputs. Rift supports note velocity, channel and polyphonic aftertouch, pitch bend and CC1.
+- Play the on-screen keyboard or the computer keys shown on it. Piano keys, pads and Punch FX follow physical QWERTY positions even on other keyboard layouts. Use **[** and **]** to change octave. Use the settings button to connect MIDI inputs. Rift supports note velocity, channel and polyphonic aftertouch, pitch bend and CC1.
 
 ## Samples and recording
 

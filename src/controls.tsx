@@ -14,7 +14,7 @@ import { ChevronDown, Power } from 'lucide-react'
 import { clamp, pct } from './model.ts'
 import { touch } from './layout.ts'
 import { destinations, lfoColors, type ModSource } from './modulation.ts'
-import { changed, mark, wheelEdit, edit, selectedTrack, state as s, notify } from './store.ts'
+import { changed, mark, gesture, wheelEdit, edit, selectedTrack, state as s, notify } from './store.ts'
 
 export const tint = (color: string) => ({ '--accent': color }) as CSSProperties
 interface Param {
@@ -60,10 +60,10 @@ export function Knob(p: Param) {
   const { label, value, set, min = 0, max = 1, log, format = pct, reset = 0.5 } = p
   const fraction = log ? Math.log(value / min) / Math.log(max / min) : (value - min) / (max - min)
   const motion = useModulation(p.slot, fraction)
-  const put = (f: number) => {
+  const at = (f: number) => {
     const pos = clamp(f),
       n = log ? min * (max / min) ** pos : min + (max - min) * pos
-    set(p.step ? Math.round(n / p.step) * p.step : n)
+    return p.step ? Math.round(n / p.step) * p.step : n
   }
   return (
     <div
@@ -80,24 +80,44 @@ export function Knob(p: Param) {
       title={p.title || label + ' · Drag up or scroll · Shift for fine control · Double-click to reset'}
       onPointerDown={(e) => {
         if (e.button !== 0) return
-        mark()
+        const begin = gesture()
+        let last = value
         drag(e, (x, y, ev) => {
-          put(fraction + (x - y) / (ev.shiftKey ? 800 : 150))
+          // Back at the start is exactly the original value, also on a log scale.
+          const next = x === y ? value : at(fraction + (x - y) / (ev.shiftKey ? 800 : 150))
+          if (next === last) return
+          begin()
+          last = next
+          set(next)
           changed()
         })
       }}
-      onDoubleClick={() => edit(() => set(clamp(reset, min, max)))}
+      onDoubleClick={() => {
+        const next = clamp(reset, min, max)
+        if (next !== value) edit(() => set(next))
+      }}
       onWheel={(e) => {
         const increment = p.step ? p.step / (max - min) : e.shiftKey ? 0.005 : 0.025
-        wheelEdit(e.currentTarget, e, (delta) => put(fraction + delta * increment), p.step ? 40 : 10)
+        wheelEdit(
+          e.currentTarget,
+          e,
+          (delta) => {
+            const next = at(fraction + delta * increment)
+            if (next !== value) return () => set(next)
+          },
+          p.step ? 40 : 10,
+        )
       }}
       onKeyDown={(e) => {
-        if (e.key.startsWith('Arrow')) {
-          e.preventDefault()
-          mark()
-          put(fraction + (/Up|Right/.test(e.key) ? 1 : -1) * (p.step ? p.step / (max - min) : 0.02))
-          changed()
-        }
+        if (!e.key.startsWith('Arrow')) return
+        e.preventDefault()
+        const direction = /Up|Right/.test(e.key) ? 1 : -1
+        const next = at(fraction + direction * (p.step ? p.step / (max - min) : 0.02))
+        if (next === value) return
+        // Holding the key down is one edit.
+        if (!e.repeat) mark()
+        set(next)
+        changed()
       }}
     >
       <div className="dial">
@@ -147,6 +167,13 @@ export function Slider({
   title,
   content = true,
 }: Param) {
+  // The browser moves the thumb. Snapshot at the first change after a press,
+  // so a click that lands on the thumb or a held arrow key is at most one edit.
+  const begin = useRef(mark)
+  const arm = () => (begin.current = gesture())
+  const rest = () => (begin.current = mark)
+  // Piano and pad keys still play while a slider has focus. Only these move it.
+  const moves = (key: string) => key.startsWith('Arrow') || ['Home', 'End', 'PageUp', 'PageDown'].includes(key)
   return (
     <input
       {...destination(slot)}
@@ -158,18 +185,26 @@ export function Slider({
       title={title || label}
       aria-label={label}
       style={{ '--pct': pct((value - min) / (max - min)) } as CSSProperties}
-      onPointerDown={() => mark()}
+      onPointerDown={arm}
       onKeyDown={(e) => {
-        if (e.key.startsWith('Arrow') || ['Home', 'End', 'PageUp', 'PageDown'].includes(e.key)) mark()
+        if (!e.repeat && moves(e.key)) arm()
       }}
+      onPointerUp={rest}
+      onPointerCancel={rest}
+      onKeyUp={(e) => {
+        if (moves(e.key)) rest()
+      }}
+      onBlur={rest}
       onChange={(e) => {
-        set(+e.target.value)
+        const next = +e.target.value
+        if (next === value) return
+        begin.current()
+        set(next)
         changed(content)
       }}
       onDoubleClick={() => {
-        mark()
-        set(reset)
-        changed(content)
+        if (value === reset) return
+        edit(() => set(reset), content)
       }}
     />
   )
@@ -226,7 +261,8 @@ export function MenuSelect({
 export function Routing() {
   const { x, y, index, slot } = s.routing!
   const mods = sources()
-  const source = mods[index]!
+  // A source can disappear under an open editor. Show it empty, never crash.
+  const source = mods[index] ?? { on: false, routes: [] }
   const panel = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     // Keep the routing controls above the keys, or beside them in landscape.

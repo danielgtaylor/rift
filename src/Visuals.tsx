@@ -17,7 +17,7 @@ import {
 } from './model.ts'
 import { wave } from './sound.ts'
 import { padTable, padWave } from './wavetable.ts'
-import { state as s, currentPart, mark, changed, edit, notify } from './store.ts'
+import { state as s, currentPart, mark, gesture, changed, edit, notify } from './store.ts'
 import { drag, MenuSelect } from './controls.tsx'
 
 function useCanvas(draw: (c: CanvasRenderingContext2D, w: number, h: number, time: number) => void) {
@@ -70,7 +70,8 @@ const trace = new Float32Array(2048)
 let energy = 0
 export function Scope() {
   const ref = useCanvas((c, w, h) => {
-    audio.analyser?.getFloatTimeDomainData(trace)
+    if (audio.analyser) audio.analyser.getFloatTimeDomainData(trace)
+    else trace.fill(0)
     let peak = 0
     for (let i = 0; i < trace.length; i += 3) peak = Math.max(peak, Math.abs(trace[i]))
     energy = Math.max(peak, 0.82 * energy)
@@ -177,11 +178,15 @@ export function Table() {
   const ref = useCanvas((c, w, h, t) => surface(c, w, h, osc, flat, t))
   function start(e: PE) {
     const { position, warp } = osc
-    mark()
+    const begin = gesture()
     const { clientWidth: w, clientHeight: h } = e.currentTarget
     drag(e, (x, y) => {
-      osc.position = clamp(position - y / h)
-      osc.warp = clamp(warp + x / w)
+      const scan = clamp(position - y / h)
+      const bend = clamp(warp + x / w)
+      if (scan === osc.position && bend === osc.warp) return
+      begin()
+      osc.position = scan
+      osc.warp = bend
       changed()
     })
   }

@@ -110,17 +110,18 @@ function PunchPad({ i }: { i: number }) {
     s.punch < 0 && audio.visual.punch?.index === id ? audio.visual.punch : undefined,
   )
   const drag = useRef<{ id: number; x: number; y: number } | null>(null)
+  const dragging = held && drag.current?.id === s.punchOwner
   const [point, move] = useState({ x: 0, y: 0, left: 0, top: 0, mix: undefined as number | undefined })
   const diameter = point.mix === undefined ? 7 : 4 + point.mix * 10
   const [xLabel, yLabel] = punchValues(id, point.x, point.y)
   const end = (e: PointerEvent<HTMLButtonElement>) => {
     if (drag.current?.id !== e.pointerId) return
     drag.current = null
-    if (s.punch === i) punch(-1)
+    if (s.punchOwner === e.pointerId) punch(-1)
   }
   useEffect(
     () => () => {
-      if (drag.current && s.punch === i) punch(-1)
+      if (drag.current && s.punchOwner === drag.current.id) punch(-1)
     },
     [i],
   )
@@ -154,7 +155,7 @@ function PunchPad({ i }: { i: number }) {
           drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY }
           const wet = (z: number) => 0.12 + 0.88 * z
           const start = followPressure(e.nativeEvent, ({ value }) => {
-            if (s.punch !== i || drag.current?.id !== e.pointerId) return
+            if (s.punchOwner !== e.pointerId || drag.current?.id !== e.pointerId) return
             const mix = wet(value)
             move((prev) => ({ ...prev, mix }))
             movePunch({ mix })
@@ -168,11 +169,11 @@ function PunchPad({ i }: { i: number }) {
             top: Math.max(87, rect.top - 10),
           })
           e.currentTarget.setPointerCapture(e.pointerId)
-          punch(i, mix)
+          punch(i, e.pointerId, mix)
         }}
         onPointerMove={(e) => {
           const start = drag.current
-          if (!start || start.id !== e.pointerId || s.punch !== i) return
+          if (!start || start.id !== e.pointerId || s.punchOwner !== e.pointerId) return
           // Keep the full range reachable on pads next to a screen edge.
           const axis = (d: number, space: number) => clamp(d / clamp(space - 8, 16, touch ? 68 : 96), -1, 1)
           const x = axis(e.clientX - start.x, e.clientX < start.x ? start.x : innerWidth - start.x)
@@ -186,9 +187,9 @@ function PunchPad({ i }: { i: number }) {
       >
         <Glyph
           id={id}
-          x={held ? point.x : replay?.x}
-          y={held ? point.y : replay?.y}
-          mix={held ? point.mix : replay?.mix}
+          x={dragging ? point.x : replay?.x}
+          y={dragging ? point.y : replay?.y}
+          mix={dragging ? point.mix : replay?.mix}
         />
         <span>{punchNames[id]}</span>
         {replay && (
@@ -206,8 +207,7 @@ function PunchPad({ i }: { i: number }) {
       <button className="pad-choice" title={'Choose effect for pad ' + (i + 1)} onClick={choose}>
         <ChevronDown />
       </button>
-      {held &&
-        drag.current &&
+      {dragging &&
         createPortal(
           <div className="punch-meter" style={{ ...color, left: point.left, top: point.top }}>
             <div className="xy-field">

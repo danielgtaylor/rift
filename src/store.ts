@@ -74,6 +74,7 @@ export const state = {
   keys: new Map<string, HeldKey>(),
   sampleOctave: 4,
   punch: -1,
+  punchOwner: undefined as string | number | undefined,
   choosePad: -1,
   hit: 0,
   sampleSelected: false,
@@ -116,7 +117,11 @@ tilt.onBend = (value) => {
   if (s.keys.size) audio.send('tilt', { value })
 }
 audio.song = s.song
-audio.onError = toast
+audio.onError = (message) => {
+  // A new engine has no paused position, held notes or live effects.
+  stop()
+  toast(message)
+}
 let stepStarted = 0
 audio.onStep = (step, pattern, mask, when) => {
   if (!s.playing) return
@@ -370,7 +375,7 @@ let wheel: { target: object; time: number; fine: boolean; pixels: number; starte
 export function wheelEdit(
   target: object,
   event: Pick<WheelEvent, 'deltaMode' | 'deltaY' | 'shiftKey'>,
-  apply: (direction: number) => void,
+  change: (direction: number) => (() => void) | undefined,
   threshold = 40,
 ) {
   const time = performance.now()
@@ -384,12 +389,15 @@ export function wheelEdit(
   if (Math.abs(gesture.pixels) < threshold) return
   const direction = Math.sign(gesture.pixels)
   gesture.pixels -= direction * threshold
+  // Scrolling past a limit must not consume an undo or clear redo.
+  const apply = change(direction)
+  if (!apply) return
   if (!gesture.started) {
     mark()
     gesture.started = true
     wheel = gesture
   }
-  apply(direction)
+  apply()
   changed()
 }
 export function mark() {
@@ -397,6 +405,15 @@ export function mark() {
   past.push(historyItem())
   if (past.length > 48) past.shift()
   future.length = 0
+}
+// One undo entry per gesture, taken just before its first real change. A click
+// or drag that changes nothing leaves the undo and redo history alone.
+export function gesture() {
+  let marked = false
+  return () => {
+    if (!marked) mark()
+    marked = true
+  }
 }
 export const canUndo = (redo = false) => (redo ? future : past).length > 0
 export function undo(redo = false) {
@@ -559,6 +576,7 @@ export function panic() {
   recordingNotes.clear()
   s.keys.clear()
   s.punch = -1
+  s.punchOwner = undefined
   s.choosePad = -1
   s.bend = 0
   s.mod = 0
@@ -739,13 +757,15 @@ export function movePunch(change: { x: number; y: number } | { mix: number }) {
   audio.send('mix' in change ? 'punchMix' : 'punchMove', { index: livePunch.index, ...change })
   punchTake?.move({ ...livePunch, at: punchPosition() })
 }
-export function punch(slot: number, mix = 1) {
+// The latest press owns the effect, even if a key and a pointer use the same pad.
+export function punch(slot: number, owner?: string | number, mix = 1) {
   if (punchTake) {
     punchTake.finish(s.song, punchPosition())
     punchTake = undefined
     changed()
   }
   s.punch = slot
+  s.punchOwner = owner
   livePunch = { index: slot < 0 ? -1 : s.song.pads[slot], x: 0, y: 0, mix }
   audio.send('punch', { index: livePunch.index, mix })
   if (s.recording && slot >= 0) startPunchTake()
@@ -780,6 +800,8 @@ export function setSample(slot: number, sample: number, name?: string) {
 export function changeSampleMode(chromatic: boolean) {
   if (s.song.tracks[s.slot].chromatic === chromatic) return
   s.writer = null
+  // A one-shot has no aftertouch for an open routing editor to show.
+  s.routing = null
   for (const id of s.keys.keys()) noteOff(id)
   edit(() => setSampleMode(s.song, s.slot, chromatic))
 }
