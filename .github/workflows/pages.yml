@@ -29,7 +29,7 @@ jobs:
         if: github.repository == 'danielgtaylor/rift' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: fe85ca02ed204c039406d2b3408446105e85277f
+          ref: 56355488cb28c7850cb3e64d13c4f1345bc42602
           path: touch-preview
           persist-credentials: false
       - name: Test and build the isolated preview at /rift/preview/
