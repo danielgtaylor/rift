@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Check, ChevronDown, Circle, Square, X } from 'lucide-react'
-import { saveWav, nativeShare, rate } from './audio.ts'
+import { saveFile, nativeShare, rate } from './audio.ts'
 import { touch } from './layout.ts'
 import { clock } from './capture.ts'
 import { seconds, synthCount } from './model.ts'
@@ -16,7 +16,7 @@ export function RecordControl() {
   }, [session])
   const dest = session && session.source !== 'Live mix' ? ' → ' + session.name : ''
   if (s.recording || session) {
-    const label = (session?.source ?? 'Notes') + dest
+    const label = (session?.source ?? 'Notes + FX') + dest
     return (
       <button
         className="rec rec-active stop-take"
@@ -47,8 +47,8 @@ export function RecordControl() {
       <button
         className="rec"
         title={
-          s.recordMode === 'Notes'
-            ? 'Record notes and pad hits into the grid (R)'
+          s.recordMode === 'Notes + FX'
+            ? 'Record notes, aftertouch, sample hits and Punch FX (R)'
             : 'Record the live stereo mix to WAV (R)'
         }
         aria-label={'Record ' + s.recordMode}
@@ -91,7 +91,7 @@ export function RecordModes() {
             <X />
           </button>
         </header>
-        {(['Notes', 'Live mix'] as const).map((mode) => (
+        {(['Notes + FX', 'Live mix'] as const).map((mode) => (
           <button
             key={mode}
             aria-pressed={mode === s.recordMode}
@@ -105,8 +105,8 @@ export function RecordModes() {
               {s.recordMode === mode && <Check />}
             </b>
             <span>
-              {mode === 'Notes'
-                ? 'Start playback and write keys and pad hits into the sequencer. Undo removes the take.'
+              {mode === 'Notes + FX'
+                ? 'Record notes, aftertouch, sample hits and Punch FX into the sequencer. Undo removes the take.'
                 : 'Capture up to 5 minutes of stereo audio, including Punch FX. Play freely or start the loop. Save as WAV.'}
             </span>
           </button>
@@ -141,7 +141,7 @@ export function TakeReview() {
     setSaving(true)
     try {
       if (share) await navigator.share({ files: [file] })
-      else await saveWav(blob, file.name)
+      else await saveFile(blob, file.name)
       setSaved(true)
     } catch (e) {
       if (!(e instanceof DOMException && e.name === 'AbortError')) toast('Could not save the take. Try again.')
@@ -200,7 +200,13 @@ export function TakeReview() {
             disabled={saving || clear === null}
             onClick={mix ? save : () => keepTake(clear === true)}
           >
-            {mix ? (nativeShare || share ? 'Share WAV' : 'Save WAV') : clear ? 'Replace & clear' : 'Replace pad'}
+            {mix
+              ? nativeShare || share
+                ? 'Share WAV'
+                : 'Save WAV'
+              : clear
+                ? 'Replace & clear'
+                : 'Replace pad'}
           </button>
         </div>
       </div>

@@ -1,10 +1,20 @@
 import { clamp } from './model.ts'
+import { PunchLab, carrier, combHz, grainTime, pulseRate, riseBeats, vowelNames } from './punch-lab.ts'
 
+export { punchNames, defaultPads } from './pads.ts'
 export const axes = [
   ['Rate', 'Pitch'],
   ['Slice', 'Speed'],
   ['Hold', 'Crush'],
   ['Brake', 'Scratch'],
+  ['Vowel', 'Throat'],
+  ['Grain', 'Spread'],
+  ['Carrier', 'Metal'],
+  ['Space', 'Shimmer'],
+  ['Rise', 'Sweep'],
+  ['Depth', 'Swirl'],
+  ['Pulse', 'Growl'],
+  ['Pitch', 'Bite'],
 ]
 const division = (x: number) => 32 * 2 ** Math.round(x * 2)
 const slice = (x: number) => 0.49 + 0.35 * x
@@ -12,6 +22,7 @@ const hold = (x: number) => Math.round(10 * 4 ** x)
 const levels = (y: number) => Math.round(26 * 8 ** -y)
 const brake = (x: number) => 0.72 * 3 ** x
 const signed = (n: number) => (n > 0 ? '+' : '') + n
+const percent = (n: number) => Math.round((n + 1) * 50) + '%'
 export function punchValues(index: number, x: number, y: number) {
   switch (index) {
     case 0:
@@ -20,17 +31,33 @@ export function punchValues(index: number, x: number, y: number) {
       return [Math.round(slice(x) * 1000) + ' ms', (2 ** y).toFixed(2) + '×']
     case 2:
       return [hold(x) + '×', levels(y) + ' levels']
+    case 4:
+      return [vowelNames[Math.round((x + 1) * 2)], signed(Math.round(y * 100)) + '%']
+    case 5:
+      return [Math.round(grainTime(x) * 1000) + ' ms', percent(y)]
+    case 6:
+      return [Math.round(carrier(x)) + ' Hz', percent(y)]
+    case 7:
+    case 9:
+      return [percent(x), percent(y)]
+    case 8:
+      return [riseBeats(x) + (riseBeats(x) === 1 ? ' beat' : ' beats'), percent(y)]
+    case 10:
+      return [pulseRate(x) + '× beat', percent(y)]
+    case 11:
+      return [Math.round(combHz(x)) + ' Hz', percent(y)]
     default:
       return [brake(x).toFixed(2) + ' s', signed(Math.round(y * 100)) + '%']
   }
 }
 
-// Punch gestures are transient performance controls. Only a new press restarts
-// the playback head. Moves adjust the current gesture, even outside the pad.
+// Only a new press restarts the playback head. Live and recorded moves
+// adjust the current gesture without interrupting it.
 export class Punch {
   index = -1
   left = 0
   right = 0
+  private lab: PunchLab
   private rate: number
   private l: Float32Array
   private r: Float32Array
@@ -45,8 +72,13 @@ export class Punch {
   private quant = 26
   private countdown = 0
   private frozen = false
+  private mix = 1
+  private targetMix = 1
+  private heldL = 0
+  private heldR = 0
   constructor(rate: number) {
     this.rate = rate
+    this.lab = new PunchLab(rate)
     this.l = new Float32Array(rate * 3)
     this.r = new Float32Array(rate * 3)
   }
@@ -56,13 +88,19 @@ export class Punch {
     this.r.fill(0)
     this.press(-1)
   }
-  press(index: number) {
+  press(index: number, mix = 1) {
+    if (index >= 4) this.lab.reset()
     this.index = index
+    this.setMix(index, mix)
+    this.mix = this.targetMix
     this.age = this.cursor = this.countdown = 0
     this.speed = 1
     this.loop = 0
     this.frozen = index === 0
     this.move(index, 0, 0)
+  }
+  setMix(index: number, mix: number) {
+    if (index === this.index && Number.isFinite(mix)) this.targetMix = clamp(mix)
   }
   move(index: number, x: number, y: number) {
     if (index !== this.index) return
@@ -83,6 +121,8 @@ export class Punch {
         this.length = brake(x) * this.rate
         this.target = y * 1.5
         break
+      default:
+        this.lab.move(x, y)
     }
   }
   process(l: number, r: number, bpm: number) {
@@ -99,12 +139,28 @@ export class Punch {
       this.right = r
       return
     }
+    this.wet(l, r, pos, n, bpm)
+    if (this.mix !== this.targetMix) this.mix += (this.targetMix - this.mix) * 0.003
+    if (this.mix !== 1) {
+      this.left = l + (this.left - l) * this.mix
+      this.right = r + (this.right - r) * this.mix
+    }
+  }
+  private wet(l: number, r: number, pos: number, n: number, bpm: number) {
+    if (this.index >= 4) {
+      this.lab.process(this.index, l, r, bpm, this.mix, this.l, this.r, this.head, this.valid)
+      this.left = this.lab.left
+      this.right = this.lab.right
+      return
+    }
     if (this.index === 2) {
       if (--this.countdown <= 0) {
         this.countdown = this.length
-        this.left = Math.round(l * this.quant) / this.quant
-        this.right = Math.round(r * this.quant) / this.quant
+        this.heldL = Math.round(l * this.quant) / this.quant
+        this.heldR = Math.round(r * this.quant) / this.quant
       }
+      this.left = this.heldL
+      this.right = this.heldR
       return
     }
     let lag: number, gain: number

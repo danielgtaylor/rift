@@ -1,28 +1,48 @@
-import { useEffect, useRef, type DragEvent, type MouseEvent } from 'react'
-import { GripVertical, SlidersHorizontal } from 'lucide-react'
-import { currentPart, edit, state as s, toast, notify } from './store.ts'
-import { destinations, lfoColors, effectSlots } from './modulation.ts'
-import { clamp, guitarWave } from './model.ts'
+import { useSyncExternalStore, type DragEvent, type MouseEvent } from 'react'
+import { Fingerprint, GripVertical, SlidersHorizontal } from 'lucide-react'
+import { currentPart, selectedTrack, edit, state as s, toast, notify } from './store.ts'
+import { destinations, lfoColors, effectSlots, vibratoSlot, pitchSlot, type ModSource } from './modulation.ts'
+import { clamp, celloWave, guitarWave, pianoWave, playsNotes } from './model.ts'
 import { audio } from './audio.ts'
 import type { CSSProperties } from 'react'
 const tint = (color: string) => ({ '--accent': color }) as CSSProperties
 
 const dragType = 'rift/lfo'
+const idle = () => () => {}
+export const sourceNames = ['LFO 1', 'LFO 2', 'Aftertouch']
+const track = () => s.song.tracks[selectedTrack()]
+export const sources = (): (ModSource | undefined)[] => [
+  ...(s.sampleSelected ? [undefined, undefined] : currentPart().lfos),
+  playsNotes(track()) ? track().aftertouch : undefined,
+]
+export function available(index: number, slot: number) {
+  if (slot === vibratoSlot) return index === 2
+  return !s.sampleSelected || slot >= pitchSlot
+}
 export function targetLabel(slot: number) {
-  if (slot === effectSlots[4] + 1 && s.song.glitchMode !== 'Gate') return 'Glitch · Chaos'
+  if (slot === effectSlots[4] + 1 && track().rack.glitchMode !== 'Gate') return 'Glitch · Chaos'
   const osc = Math.floor(slot / 5)
+  if (slot % 5 < 2 && currentPart().oscs[osc]?.wave === celloWave)
+    return (osc ? 'B' : 'A') + (slot % 5 ? ' · Bite' : ' · Tone')
+  if (slot % 5 < 2 && currentPart().oscs[osc]?.wave === pianoWave)
+    return (osc ? 'B' : 'A') + (slot % 5 ? ' · Felt' : ' · Tone')
   if (slot % 5 < 2 && currentPart().oscs[osc]?.wave === guitarWave) {
     return (osc ? 'B' : 'A') + (slot % 5 ? ' · Gain' : ' · Tone')
   }
   return destinations[slot]
 }
+function effectFor(slot: number) {
+  if (slot < effectSlots[0] || slot >= vibratoSlot) return -1
+  return effectSlots.filter((start) => slot >= start).length - 1
+}
 export function connect(index: number, slot: number) {
-  const l = currentPart().lfos[index]
+  const l = sources()[index]
+  if (!l || !available(index, slot)) return
   edit(() => {
     if (!l.routes.some((r) => r.slot === slot)) l.routes.push({ slot, amount: 0.65 })
     l.on = true
-    const effect = effectSlots.filter((start) => slot >= start).length - 1
-    if (effect >= 0) s.song.fx[effect].on = true
+    const effect = effectFor(slot)
+    if (effect >= 0) track().rack.fx[effect].on = true
   })
 }
 function showRoutes(e: MouseEvent, index: number, slot?: number) {
@@ -31,7 +51,7 @@ function showRoutes(e: MouseEvent, index: number, slot?: number) {
   notify()
 }
 export function destination(slot?: number) {
-  if (slot === undefined) return {}
+  if (slot === undefined || !playsNotes(track())) return {}
   return {
     'data-slot': slot,
     onDragOver: (e: DragEvent) => {
@@ -50,19 +70,30 @@ export function destination(slot?: number) {
       e.currentTarget.classList.remove('over')
       const index = Number(e.dataTransfer.getData(dragType))
       connect(index, slot)
-      toast('LFO ' + (index + 1) + ' → ' + targetLabel(slot) + ' · Right-click to adjust')
+      toast(sourceNames[index] + ' → ' + targetLabel(slot) + ' · Right-click to adjust')
     },
-    onContextMenu: (e: MouseEvent) => showRoutes(e, 0, slot),
+    onContextMenu: (e: MouseEvent) => showRoutes(e, s.sampleSelected ? 2 : 0, slot),
   }
 }
-export function LfoTab({ index }: { index: number }) {
+export function SourceTab({ index }: { index: number }) {
+  const after = index === 2
+  const count = track().aftertouch.routes.length
+  const id = selectedTrack()
+  const pressure = useSyncExternalStore(after ? audio.subscribeVisual : idle, () =>
+    after ? Math.round((audio.visual.pressure[id] || 0) * 100) : 0,
+  )
   return (
     <button
       draggable
-      className={'tab lfo-tab ' + (s.modTab === 2 + index ? 'active' : '')}
-      style={tint(lfoColors[index])}
-      title="Click to edit · Drag to a knob to assign modulation"
-      onClick={() => {
+      aria-label={sourceNames[index]}
+      className={
+        'tab lfo-tab ' +
+        (after ? 'aftertouch' + (count ? ' assigned' : '') : s.modTab === 2 + index ? 'active' : '')
+      }
+      style={{ ...tint(lfoColors[index]), '--force': pressure + '%' } as CSSProperties}
+      title={sourceNames[index] + ' · Click to edit or drag to a knob'}
+      onClick={(e) => {
+        if (after) return showRoutes(e, index)
         s.modTab = 2 + index
         notify()
       }}
@@ -78,8 +109,18 @@ export function LfoTab({ index }: { index: number }) {
         document.querySelectorAll('.over').forEach((el) => el.classList.remove('over'))
       }}
     >
-      <GripVertical />
-      LFO {index + 1}
+      {after ? (
+        <>
+          <Fingerprint />
+          <span>Aftertouch</span>
+          <b>AT</b>
+        </>
+      ) : (
+        <>
+          <GripVertical />
+          {sourceNames[index]}
+        </>
+      )}
     </button>
   )
 }
@@ -96,40 +137,40 @@ export function RouteButton({ index }: { index: number }) {
     </button>
   )
 }
-export function ModRings({ slot, base }: { slot: number; base: number }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const lfos = currentPart().lfos
-  const mapped = lfos.map((l) => l.routes.some((r) => r.slot === slot))
-  const visible = mapped.some(Boolean)
-  useEffect(() => {
-    if (!visible) return
-    const el = ref.current!
-    let request = 0,
-      previous = -1
-    function tick() {
-      const parts = audio.visual.parts
-      let offset = parts[s.part]?.values[slot] ?? 0
-      if (slot >= effectSlots[0]) offset += parts[1 - s.part]?.values[slot] ?? 0
-      if (slot === 3 || slot === 8) offset *= 0.5
-      const value = clamp(base + offset * 0.5)
-      if (previous !== value) el.style.transform = 'rotate(' + (-138 + 276 * value) + 'deg)'
-      previous = value
-      request = requestAnimationFrame(tick)
-    }
-    tick()
-    return () => cancelAnimationFrame(request)
-  }, [slot, base, visible])
-  return visible ? (
+// Read the same combined, smoothed signal as the audio engine. Subscribe
+// only mapped controls, keeping the editable setting independent of playback.
+export function useModulation(slot: number | undefined, base: number) {
+  const id = selectedTrack()
+  const mods = sources()
+  const mapped = mods.map((l) => l?.routes.some((r) => r.slot === slot))
+  const source = mapped.findIndex((routed, i) => routed && mods[i]?.on)
+  const rack = track().rack
+  const effect = effectFor(slot ?? -1)
+  const active = source >= 0 && (effect < 0 || (!rack.bypass && rack.fx[effect].on))
+  const offset = useSyncExternalStore(active ? audio.subscribeVisual : idle, () =>
+    active && slot !== undefined ? (audio.visual.values[id]?.[slot] ?? 0) : 0,
+  )
+  const value = clamp(base + offset * (slot === 3 || slot === 8 ? 0.25 : 0.5))
+  const color = lfoColors[source >= 0 ? source : mapped.indexOf(true)]
+  const liveColor = effect >= 0 && Math.abs(value - base) > 0.0005 ? color : undefined
+  return { mods, mapped, value, color, liveColor }
+}
+export function ModRings({ motion }: { motion: ReturnType<typeof useModulation> }) {
+  const { mods, mapped, value, color } = motion
+  return color ? (
     <>
-      <div ref={ref} className="mod-needle" style={tint(lfoColors[mapped.indexOf(true)])}>
+      <div
+        className="mod-needle"
+        style={{ ...tint(color), transform: 'rotate(' + (-138 + 276 * value) + 'deg)' }}
+      >
         <i />
       </div>
       <div className="mapped">
         {mapped.map(
           (on, i) =>
             on && (
-              <b key={i} style={{ color: lfoColors[i], opacity: lfos[i].on ? 1 : 0.5 }}>
-                {i + 1}
+              <b key={i} style={{ color: lfoColors[i], opacity: mods[i]?.on ? 1 : 0.5 }}>
+                {i === 2 ? 'AT' : i + 1}
               </b>
             ),
         )}

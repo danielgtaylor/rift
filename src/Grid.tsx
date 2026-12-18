@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, type PointerEvent as PE } from 'react'
+import { useEffect, useMemo, useState, useRef, type PointerEvent as PE } from 'react'
 import {
   AudioLines,
   Activity,
@@ -47,7 +47,9 @@ import { audio } from './audio.ts'
 import { touch } from './layout.ts'
 import { vary } from './groove.ts'
 import { holdSource } from './step-entry.ts'
+import { punchNames } from './punch.ts'
 import {
+  hasEffects,
   colors,
   synthCount,
   sampleRoot,
@@ -60,6 +62,7 @@ import {
   emptyPattern,
   type Song,
   type Pattern,
+  type PunchEvent,
   pct,
   clamp,
   audible,
@@ -71,7 +74,7 @@ import { clipDrop } from './Panels.tsx'
 function preview(row: number, step: Step, column = s.cell?.col ?? 0) {
   if (!playsNotes(s.song.tracks[row], step)) audio.send('hit', { track: row, velocity: step.velocity })
   else
-    step.notes.forEach((note) =>
+    step.notes.forEach((note, i) =>
       audio.send('note', {
         note,
         id: 'preview',
@@ -80,6 +83,7 @@ function preview(row: number, step: Step, column = s.cell?.col ?? 0) {
         part: row,
         bend: step.bend,
         bendStart: step.bendStart,
+        curve: step.aftertouch?.[i],
       }),
     )
 }
@@ -98,6 +102,7 @@ export function StepEditor() {
     })
   const melodic = playsNotes(s.song.tracks[row], step)
   const index = Math.min(pitch, step.notes.length - 1)
+  const curve = step.aftertouch?.[index]
   const change = (delta: number) =>
     update(() => {
       step.notes[index] = clamp(step.notes[index] + delta, 12, 108)
@@ -109,7 +114,7 @@ export function StepEditor() {
       style={{
         ...tint(colors[row]),
         left: clamp(x - 127, 12, window.innerWidth - 282),
-        top: clamp(y - 150, 12, window.innerHeight - (melodic ? 500 : 272)),
+        top: clamp(y - 150, 12, window.innerHeight - (melodic ? (curve ? 545 : 500) : 272)),
       }}
     >
       <div>
@@ -182,11 +187,43 @@ export function StepEditor() {
             </button>
             <button onClick={() => change(12)}>+12</button>
             {step.notes.length > 1 && (
-              <button title="Remove note" onClick={() => update(() => step.notes.splice(index, 1))}>
+              <button
+                title="Remove note"
+                onClick={() =>
+                  update(() => {
+                    step.notes.splice(index, 1)
+                    step.aftertouch?.splice(index, 1)
+                  })
+                }
+              >
                 <X />
               </button>
             )}
           </div>
+          {curve && (
+            <div className="pressure-curve">
+              Aftertouch
+              <svg viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true">
+                <path
+                  d={
+                    'M0 23 ' + curve.map(([t, z]) => 'H' + t * 100 + 'V' + (23 - z * 22)).join(' ') + ' H100'
+                  }
+                />
+              </svg>
+              <button
+                className="soft"
+                title="Clear aftertouch for this note"
+                onClick={() =>
+                  update(() => {
+                    step.aftertouch![index] = null
+                    if (!step.aftertouch!.some(Boolean)) delete step.aftertouch
+                  })
+                }
+              >
+                Clear
+              </button>
+            </div>
+          )}
         </>
       )}
       <label>
@@ -402,15 +439,21 @@ function WriteHeader({ phone }: { phone: boolean }) {
           </button>
         </>
       )}
+      {!touch && <HistoryButtons />}
+    </header>
+  )
+}
+
+function HistoryButtons() {
+  return (
+    <>
       <button className="icon" title="Undo (⌘Z)" onClick={() => undo()}>
         <Undo2 />
       </button>
-      {!phone && (
-        <button className="icon" title="Redo (⇧⌘Z)" onClick={() => undo(true)}>
-          <Redo2 />
-        </button>
-      )}
-    </header>
+      <button className="icon" title="Redo (⇧⌘Z)" onClick={() => undo(true)}>
+        <Redo2 />
+      </button>
+    </>
   )
 }
 
@@ -425,8 +468,10 @@ function GrooveMenu({ pattern, close }: { pattern: number; close: () => void }) 
   const roll = (row?: number) => edit(() => vary(song, pattern, s.part, s.octave, row))
   const clear = (row?: number) =>
     edit(() => {
-      if (row === undefined) song.patterns[pattern] = emptyPattern()
-      else song.patterns[pattern][row].fill(null)
+      if (row === undefined) {
+        song.patterns[pattern] = emptyPattern()
+        if (song.punches) song.punches[pattern] = []
+      } else song.patterns[pattern][row].fill(null)
     })
   useEffect(() => {
     const escape = (e: KeyboardEvent) => {
@@ -482,6 +527,12 @@ function GrooveMenu({ pattern, close }: { pattern: number; close: () => void }) 
           <Dice5 />
           New groove
         </button>
+        {!!song.punches?.[pattern]?.length && (
+          <button onClick={() => edit(() => (song.punches![pattern] = []))}>
+            <Trash2 />
+            Clear Punch FX · {patterns[pattern]}
+          </button>
+        )}
         <button onClick={() => clear()}>
           <Trash2 />
           Clear pattern {patterns[pattern]}
@@ -495,15 +546,23 @@ export function Grid({ phone = false }: { phone?: boolean }) {
     pattern = s.writer && !s.audition ? s.writer.pattern : activePattern(),
     rows = song.patterns[pattern]
   const playhead = pattern === activePattern() ? s.step : -1
-  // Leaving Steps on touch devices should always restore the performance keyboard.
-  useEffect(
-    () => () => {
-      if (s.writer) finishWriting()
-    },
-    [],
-  )
   const [mix, setMix] = useState(-1)
-  const [clipboard, setCopy] = useState<{ source: number; rows: Pattern; song: Song } | null>(null)
+  const [clipboard, setCopy] = useState<{
+    source: number
+    rows: Pattern
+    punches: PunchEvent[]
+    song: Song
+  } | null>(null)
+  const punches = song.punches?.[pattern]
+  const fxSteps = useMemo(() => {
+    const names: string[] = []
+    punches?.forEach((point, n) => {
+      if (point.index < 0) return
+      const end = punches[n + 1]?.at ?? 16
+      for (let i = Math.floor(point.at); i < end; i++) names[i] ??= punchNames[point.index]
+    })
+    return names
+  }, [punches])
   const copy = clipboard?.song === song ? clipboard : null
   const [groove, setGroove] = useState<number | null>(null)
   const [tools, showTools] = useState(false)
@@ -547,6 +606,8 @@ export function Grid({ phone = false }: { phone?: boolean }) {
       return
     }
     if (s.writer) finishWriting()
+    // Follow the row where the stroke began, even when a finger crosses lanes.
+    if (touch && !phone && t !== activeRow) selectTrack(t)
     mark()
     setStep(t, i, !cell)
     if (e.pointerType !== 'mouse') {
@@ -566,8 +627,12 @@ export function Grid({ phone = false }: { phone?: boolean }) {
     if (copy) {
       setCopy(null)
       if (i === copy.source) return
-      edit(() => (song.patterns[i] = copy.rows))
-      toast('Copied ' + patterns[copy.source] + ' → ' + patterns[i] + ' · Undo to restore')
+      edit(() => {
+        song.patterns[i] = copy.rows
+        if (song.punches) song.punches[i] = copy.punches
+      })
+      const label = 'Copied ' + patterns[copy.source] + ' → ' + patterns[i]
+      toast(label + ' · Undo to restore', label)
       return
     }
     const wasChained = song.chain
@@ -595,7 +660,13 @@ export function Grid({ phone = false }: { phone?: boolean }) {
                     notify()
                   }}
                 >
-                  Edit<span className="steps-label">steps</span>
+                  {s.editSteps ? (
+                    'Done'
+                  ) : (
+                    <>
+                      Edit<span className="steps-label">steps</span>
+                    </>
+                  )}
                 </button>
               ) : (
                 <h2>
@@ -630,7 +701,18 @@ export function Grid({ phone = false }: { phone?: boolean }) {
               <button
                 className={'icon ' + (copy ? 'active' : '')}
                 title={copy ? 'Cancel copy' : 'Copy current pattern to another slot'}
-                onClick={() => setCopy(copy ? null : { source: pattern, song, rows: structuredClone(rows) })}
+                onClick={() =>
+                  setCopy(
+                    copy
+                      ? null
+                      : {
+                          source: pattern,
+                          song,
+                          rows: structuredClone(rows),
+                          punches: structuredClone(punches ?? []),
+                        },
+                  )
+                }
               >
                 {copy ? <X /> : <Copy />}
               </button>
@@ -646,13 +728,12 @@ export function Grid({ phone = false }: { phone?: boolean }) {
                 <b>{pct(song.swing)}</b>
               </div>
               <div className="sep" />
-              <button className="icon" title="Undo (⌘Z)" onClick={() => undo()}>
-                <Undo2 />
-              </button>
-              <button className="icon" title="Redo (⇧⌘Z)" onClick={() => undo(true)}>
-                <Redo2 />
-              </button>
-              <div className="sep" />
+              {(!touch || phone) && (
+                <>
+                  <HistoryButtons />
+                  <div className="sep" />
+                </>
+              )}
               <button
                 className="icon vary"
                 title="Vary or clear track or pattern"
@@ -691,7 +772,7 @@ export function Grid({ phone = false }: { phone?: boolean }) {
                 style={tint(colors[t])}
                 aria-label={'Sequence ' + track.name}
                 aria-pressed={activeRow === t}
-                className={s.mask & (1 << t) ? 'lit' : ''}
+                className={(s.mask & (1 << t) ? 'lit ' : '') + (hasEffects(track.rack) ? 'has-fx' : '')}
                 onClick={() => {
                   setMix(-1)
                   selectTrack(t)
@@ -708,7 +789,12 @@ export function Grid({ phone = false }: { phone?: boolean }) {
         <div className="grid-row numbers">
           <div className="track-head">TRACKS</div>
           {rows[0].map((_, i) => (
-            <span key={i} className={(playhead === i ? 'now ' : '') + (i % 4 === 0 ? 'beat' : '')}>
+            <span
+              key={i}
+              className={(playhead === i ? 'now ' : '') + (i % 4 === 0 ? 'beat' : '')}
+              data-punch={fxSteps[i]}
+              title={fxSteps[i] && 'Punch FX · ' + fxSteps[i]}
+            >
               {i + 1}
             </span>
           ))}
@@ -743,7 +829,11 @@ export function Grid({ phone = false }: { phone?: boolean }) {
                   <Icon />
                 </button>
                 <button
-                  className={'track-name ' + (t === activeRow ? 'selected' : '')}
+                  className={
+                    'track-name ' +
+                    (t === activeRow ? 'selected ' : '') +
+                    (hasEffects(track.rack) ? 'has-fx' : '')
+                  }
                   aria-pressed={t === activeRow}
                   title={melodic ? 'Play and edit ' + track.name : 'Open ' + track.name + ' in sampler'}
                   onClick={() => {
@@ -796,7 +886,9 @@ export function Grid({ phone = false }: { phone?: boolean }) {
                           reset={0}
                         />
                         <b>
-                          {!track.pan ? 'C' : Math.round(Math.abs(track.pan) * 100) + (track.pan < 0 ? 'L' : 'R')}
+                          {!track.pan
+                            ? 'C'
+                            : Math.round(Math.abs(track.pan) * 100) + (track.pan < 0 ? 'L' : 'R')}
                         </b>
                       </label>
                     </div>
@@ -821,6 +913,7 @@ export function Grid({ phone = false }: { phone?: boolean }) {
                     aria-label={track.name + ' step ' + (i + 1)}
                     data-row={t}
                     data-column={i}
+                    data-aftertouch={(pitched && cell?.aftertouch?.some(Boolean)) || undefined}
                     aria-pressed={!!cell}
                     aria-current={writing ? 'step' : undefined}
                     title={
@@ -832,6 +925,7 @@ export function Grid({ phone = false }: { phone?: boolean }) {
                           signed(cell.bend) +
                           ' st · '
                         : '') +
+                      (pitched && cell?.aftertouch?.some(Boolean) ? 'Aftertouch · ' : '') +
                       (playsNotes(track)
                         ? 'Select a step, then play a key or chord · Right-click to edit'
                         : 'Click or paint · Right-click to edit · Scroll for velocity')
@@ -846,7 +940,8 @@ export function Grid({ phone = false }: { phone?: boolean }) {
                     onWheel={(e) => {
                       if (!cell) return
                       wheelEdit(cell, e, (delta) => {
-                        if (!pitched || e.shiftKey) cell.velocity = clamp(cell.velocity + delta * 0.05, 0.05, 1)
+                        if (!pitched || e.shiftKey)
+                          cell.velocity = clamp(cell.velocity + delta * 0.05, 0.05, 1)
                         else {
                           cell.notes = cell.notes.map((n) => clamp(n + delta, 12, 108))
                           if (melodic) lastNote[t] = cell.notes[0]
@@ -855,7 +950,11 @@ export function Grid({ phone = false }: { phone?: boolean }) {
                       })
                     }}
                   >
-                    {phone && <span className="step-number">{i + 1}</span>}
+                    {phone && (
+                      <span className="step-number" data-punch={fxSteps[i]}>
+                        {i + 1}
+                      </span>
+                    )}
                     {writing && (!cell || !pitched) && <Piano className="write-target" />}
                     {!cell && tail > 0 && <span className="tail" style={{ width: pct(tail) }} />}
                     {cell && (
@@ -870,7 +969,9 @@ export function Grid({ phone = false }: { phone?: boolean }) {
                             {!phone && !s.editSteps && !s.writer && <NoteEdge cell={cell} row={t} />}
                           </>
                         )}
-                        <i style={{ width: pct((pitched ? Math.min(1, cell.gate) : cell.velocity) * 0.78) }} />
+                        <i
+                          style={{ width: pct((pitched ? Math.min(1, cell.gate) : cell.velocity) * 0.78) }}
+                        />
                         {cell.repeats > 1 && <small>×{cell.repeats}</small>}
                       </>
                     )}

@@ -2,14 +2,7 @@
 // at each root, trimmed to the attack and a crossfaded sustain loop, mono 24 kHz.
 import bank from './assets/bridge.json' with { type: 'json' }
 
-function decode(pcm: string) {
-  // AudioWorkletGlobalScope in Electron has no window.atob. Node 24 has atob.
-  const bytes: Uint8Array =
-    'fromBase64' in Uint8Array && typeof Uint8Array.fromBase64 === 'function'
-      ? Uint8Array.fromBase64(pcm)
-      : Uint8Array.from(atob(pcm), (c) => c.charCodeAt(0))
-  return new Int16Array(bytes.buffer)
-}
+import { decode } from './pcm.ts'
 
 const strings = bank.map(({ root, takes }) => ({
   root,

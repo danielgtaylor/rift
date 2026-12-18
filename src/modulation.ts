@@ -1,3 +1,5 @@
+import type { PressureCurve } from './model.ts'
+
 // Control slots are shared by the renderer, the routing menu and the audio engine.
 // Keep the order stable for saved projects.
 export const destinations = [
@@ -35,6 +37,7 @@ export const destinations = [
   'Reverb · Damping',
   'Glitch · Mix',
   'Glitch · Gate',
+  'Vibrato',
 ]
 export const filterSlot = 10,
   envelopeSlot = 14,
@@ -42,17 +45,20 @@ export const filterSlot = 10,
   volumeSlot = 19,
   panSlot = 20
 export const effectSlots = [21, 24, 27, 29, 32]
-export const lfoColors = ['#be98ff', '#ff93cd']
-export const lfoShapes = ['Sine', 'Triangle', 'Saw', 'Square', 'Random', 'Stepper']
-export interface Lfo {
+export const vibratoSlot = destinations.length - 1
+export const lfoColors = ['#be98ff', '#ff93cd', '#64e5d2']
+export interface ModSource {
   on: boolean
+  routes: { slot: number; amount: number }[]
+}
+export const lfoShapes = ['Sine', 'Triangle', 'Saw', 'Square', 'Random', 'Stepper']
+export interface Lfo extends ModSource {
   shape: number
   rate: number
   depth: number
   phase: number
   smooth: number
   steps: number[]
-  routes: { slot: number; amount: number }[]
   seed: number
 }
 export function lfo(slot = -1, depth = 0.5, rate = 2, shape = 0, seed = 1): Lfo {
@@ -91,10 +97,58 @@ export function lfoValue(l: Lfo, cycle: number) {
       return l.steps[Math.floor(u * l.steps.length)]
   }
 }
+// Note-specific routes stay on the voice, including during a release.
+// Shared controls (filter, oscillator settings and racks) follow the
+// strongest held contact on this track.
+export class Expression {
+  curve?: PressureCurve | null
+  private next = 0
+  constructor(curve?: PressureCurve | null) {
+    this.curve = curve
+  }
+  target = 0
+  pressure = 0
+  gain = 1
+  pitch = 0
+  pan = 0
+  update(source: ModSource, rate: number, frame: number, gate: number) {
+    // Advance once per recorded point, then smooth just like live pressure.
+    if (frame >= gate) this.target = 0
+    else if (this.curve) {
+      while (this.next < this.curve.length && this.curve[this.next][0] * gate <= frame)
+        this.target = this.curve[this.next++][1]
+    }
+    const seconds = 16 / rate
+    const age = frame / rate
+    const delta = this.target - this.pressure
+    this.pressure = Math.abs(delta) < 0.00001 ? this.target : this.pressure + delta * Math.min(1, seconds * 145)
+    this.gain = 1
+    this.pitch = this.pan = 0
+    if (!source.on || !this.pressure) return
+    for (const r of source.routes) {
+      const v = r.amount * this.pressure
+      if (r.slot === volumeSlot) this.gain = 1 + v
+      if (r.slot === panSlot) this.pan = v
+      if (r.slot === pitchSlot) this.pitch += v * 2
+      if (r.slot === vibratoSlot) this.pitch += v * 0.7 * Math.sin(age * 2 * Math.PI * 5.6)
+    }
+  }
+}
+
 export class Modulation {
   values = new Float32Array(destinations.length)
   cycles = [0, 0]
   output = [0, 0]
+  pressure = 0
+  applyPressure(source: ModSource, pressure: number) {
+    this.pressure = pressure
+    if (!source.on || !pressure) return
+    for (const r of source.routes) {
+      if (r.slot === volumeSlot || r.slot === pitchSlot || r.slot === vibratoSlot || r.slot === panSlot)
+        continue
+      this.values[r.slot] += r.amount * pressure
+    }
+  }
   update(lfos: Lfo[], beat: number, seconds: number) {
     this.values.fill(0)
     for (let i = 0; i < lfos.length; i++) {

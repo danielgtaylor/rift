@@ -35,6 +35,7 @@ export class StepEntry {
     this.held.add(id)
     this.pitches.set(id, note)
     step.notes = [...new Set(this.pitches.values())].slice(0, 6)
+    if (step.aftertouch) step.aftertouch = step.aftertouch.slice(0, step.notes.length)
     delete step.sampleKeys
     return step
   }

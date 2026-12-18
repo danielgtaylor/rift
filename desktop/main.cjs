@@ -9,7 +9,13 @@ function openWindow() {
     minHeight: 700,
     backgroundColor: '#0d0f14',
     title: 'Rift',
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
+    webPreferences: {
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      backgroundThrottling: false,
+      preload: path.join(__dirname, 'preload.cjs'),
+    },
   })
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (event) => event.preventDefault())
@@ -40,6 +46,14 @@ app.whenReady().then(() => {
       { role: 'windowMenu' },
     ]),
   )
+  if (process.platform === 'darwin') {
+    try {
+      const listen = require('../dist/trackpad.node')
+      listen((value) => BrowserWindow.getFocusedWindow()?.webContents.send('rift-pressure', value))
+    } catch (error) {
+      console.warn('Native trackpad pressure unavailable', error.message)
+    }
+  }
   openWindow()
   app.on('activate', () => {
     if (!BrowserWindow.getAllWindows().length) openWindow()

@@ -21,7 +21,7 @@ struct Instrument: UIViewControllerRepresentable {
         let config = WKWebViewConfiguration()
         config.mediaTypesRequiringUserActionForPlayback = []
         config.allowsInlineMediaPlayback = true
-        config.userContentController.addScriptMessageHandler(context.coordinator, contentWorld: .page, name: "shareWav")
+        config.userContentController.addScriptMessageHandler(context.coordinator, contentWorld: .page, name: "shareFile")
         let view = WKWebView(frame: .zero, configuration: config)
         context.coordinator.presenter = host
         view.navigationDelegate = context.coordinator
@@ -71,17 +71,19 @@ struct Instrument: UIViewControllerRepresentable {
                                    replyHandler: @escaping (Any?, String?) -> Void) {
             guard let host = presenter, message.frameInfo.isMainFrame,
                   message.frameInfo.securityOrigin.host == origin.host,
-                  let body = message.body as? [String: String], let encoded = body["audio"],
-                  let audio = Data(base64Encoded: encoded), audio.starts(with: "RIFF".utf8),
-                  let name = body["name"], name.hasSuffix(".wav") else {
-                replyHandler(nil, "Invalid audio")
+                  let body = message.body as? [String: String], let encoded = body["data"],
+                  let data = Data(base64Encoded: encoded), let name = body["name"],
+                  (name.hasSuffix(".wav") && data.starts(with: "RIFF".utf8)) ||
+                  (name.hasSuffix(".mid") && data.starts(with: "MThd".utf8)) ||
+                  (name.hasSuffix(".zip") && data.starts(with: [0x50, 0x4b, 0x03, 0x04])) else {
+                replyHandler(nil, "Invalid export")
                 return
             }
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             let file = folder.appendingPathComponent(name.replacingOccurrences(of: "/", with: "-"))
             do {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                try audio.write(to: file)
+                try data.write(to: file)
                 let share = UIActivityViewController(activityItems: [file], applicationActivities: nil)
                 share.popoverPresentationController?.sourceView = host.view
                 share.popoverPresentationController?.sourceRect = CGRect(x: host.view.bounds.midX,

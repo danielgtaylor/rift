@@ -1,5 +1,6 @@
-// Loop export and live mix capture both use stereo 16-bit PCM.
-export function wavHeader(bytes: number, rate: number) {
+// Live capture and mixdown use 16-bit stereo PCM. Stems use 24-bit PCM.
+export function wavHeader(bytes: number, rate: number, bits: 16 | 24 = 16) {
+  const frameBytes = (2 * bits) / 8
   const wav = new ArrayBuffer(44),
     view = new DataView(wav)
   function str(i: number, s: string) {
@@ -12,9 +13,9 @@ export function wavHeader(bytes: number, rate: number) {
   view.setUint16(20, 1, true)
   view.setUint16(22, 2, true)
   view.setUint32(24, rate, true)
-  view.setUint32(28, rate * 4, true)
-  view.setUint16(32, 4, true)
-  view.setUint16(34, 16, true)
+  view.setUint32(28, rate * frameBytes, true)
+  view.setUint16(32, frameBytes, true)
+  view.setUint16(34, bits, true)
   str(36, 'data')
   view.setUint32(40, bytes, true)
   return wav

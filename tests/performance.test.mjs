@@ -1,10 +1,26 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { preset, sampleRoot, upgradeSong } from '../src/model.ts'
+import { newBeat, preset, sampleRoot, upgradeSong } from '../src/model.ts'
 import { Engine } from '../src/engine.ts'
 import { Glitch } from '../src/glitch.ts'
-import { Punch } from '../src/punch.ts'
+import { Punch, punchNames } from '../src/punch.ts'
 import { screenTilt, deflection } from '../src/motion.ts'
+
+test('a new beat loops a blank A, keeps a playable kit and suggests an unused name', () => {
+  const beat = newBeat(['New beat 2', 'New beat'])
+  assert.equal(beat.name, 'New beat 3')
+  assert.equal(beat.pattern, 0)
+  assert.equal(beat.chain, false)
+  assert.equal(beat.patterns.length, 4)
+  assert.equal(beat.patterns.flat(2).filter(Boolean).length, 0)
+  assert.deepEqual(beat.punches, [[], [], [], []])
+  assert.equal(beat.parts.length, 2)
+  assert.deepEqual(
+    beat.tracks.slice(2).map((t) => t.chromatic),
+    [false, false, false, false, true],
+  )
+  assert.notEqual(beat.patterns[0][0], beat.patterns[1][0])
+})
 
 test('tilt uses screen axes, a steady centre and the short path around ±180°', () => {
   for (const [angle, left, forward] of [
@@ -53,10 +69,13 @@ test('tilt bends held synth and chromatic sample keys without bending the sequen
 
 test('glitch phrases evolve, render repeatably and clear history on reset', () => {
   const song = preset()
-  delete song.glitchMode
-  const fx = song.fx[4]
+  const { fx: effects, fxOrder } = song.tracks[0].rack
+  const fx = effects[4]
   fx.on = true
-  assert.equal(upgradeSong(song).glitchMode, 'Gate')
+  for (const t of song.tracks) delete t.rack
+  const migrated = upgradeSong({ ...song, fx: effects, fxOrder })
+  assert.equal(migrated.tracks[0].rack.glitchMode, 'Gate')
+  assert.notEqual(migrated.tracks[0].rack.fx[4], migrated.tracks[1].rack.fx[4])
   function phrase(mode) {
     const g = new Glitch(8000),
       cuts = []
@@ -98,7 +117,7 @@ test('each Punch FX responds to both axes and releases to the dry input', () => 
     assert.equal(fx.left, 0.32)
     return out
   }
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < punchNames.length; i++) {
     const center = gesture(i, 0, 0)
     for (const values of [
       [1, 0],
