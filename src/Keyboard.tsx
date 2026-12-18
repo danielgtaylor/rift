@@ -1,4 +1,4 @@
-import { currentPressure, followPressure } from './pressure.ts'
+import { currentPressure, followPressure, keyPoint } from './pressure.ts'
 import { tilt } from './motion.ts'
 import { PunchPads } from './PunchPads.tsx'
 import { SamplePads } from './Panels.tsx'
@@ -232,7 +232,8 @@ export function Keyboard({ octaves = touch ? 2 : 3, controls }: { octaves?: numb
         onPointerMove={(e) => {
           if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
           const id = 'pointer' + e.pointerId
-          const key = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('.key')
+          const point = keyPoint(e.pointerId, e.clientX, e.clientY)
+          const key = document.elementFromPoint(point.x, point.y)?.closest<HTMLElement>('.key')
           if (!key) {
             if (!s.writer || s.audition) noteOff(id)
             return
@@ -243,7 +244,7 @@ export function Keyboard({ octaves = touch ? 2 : 3, controls }: { octaves?: numb
             noteOn(
               next,
               id,
-              clamp(0.59 + (0.48 * (e.clientY - bounds.top)) / bounds.height, 0.5, 1),
+              clamp(0.59 + (0.48 * (point.y - bounds.top)) / bounds.height, 0.5, 1),
               currentPressure(e.pointerId)?.value,
             )
           }

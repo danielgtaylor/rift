@@ -83,7 +83,9 @@ export function PunchPads() {
       <h2>
         <Zap /> Punch FX
         <span className="spacer" />
-        <small>{replay !== undefined ? punchNames[replay] : s.recording ? 'Recording' : 'Drag + press'}</small>
+        <small>
+          {replay !== undefined ? punchNames[replay] : s.recording ? 'Recording' : touch ? 'Drag' : 'Drag + press'}
+        </small>
       </h2>
       <div className="pads">
         {s.song.pads.map((_, i) => (
