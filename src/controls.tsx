@@ -12,6 +12,7 @@ import {
 import { useLayoutEffect, useRef, type ReactNode, type CSSProperties, type PointerEvent as PE } from 'react'
 import { ChevronDown, Power } from 'lucide-react'
 import { clamp, pct } from './model.ts'
+import { touch } from './layout.ts'
 import { destinations, lfoColors, type ModSource } from './modulation.ts'
 import { changed, mark, wheelEdit, edit, selectedTrack, state as s, notify } from './store.ts'
 
@@ -302,8 +303,8 @@ export function Routing() {
           <>
             {index === 2 && (
               <p className="touch-hint">
-                Press deeper on a held key. Pitch, vibrato, volume and pan follow each note. Other targets
-                follow the strongest press.
+                {touch ? 'Slide up on a held key or press harder with a pen.' : 'Press deeper on a held key.'}{' '}
+                Pitch, vibrato, volume and pan follow each note. Other targets follow the strongest aftertouch.
               </p>
             )}
             <select aria-label="Add target" value="" onChange={(e) => connect(index, +e.target.value)}>

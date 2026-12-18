@@ -8,6 +8,8 @@ Rift is a polyphonic wavetable synth, sampler and step sequencer for desktop, ta
 
 ## What’s new in 1.8
 
+**1.8.1** adds slide aftertouch on phones and tablets. Hold a chord in Sunroof and slide one finger up to hear the sound change. Slide back to ease off. Tap lower on the key for a louder attack. Repeated taps on keys and pads also suppress the iPad magnifier.
+
 Try **Cup Club** to hear one tap become a drum kit, a chromatic instrument and a wavetable. All 15 demos include four editable bars. Record aftertouch and Punch FX, shape each track with its own effects, then export a WAV, individual tracks or MIDI. On touch screens, selecting a one-shot puts five playable sample pads under your fingers.
 
 **Upgrading from 1.7** — Open Rift online, give it a few seconds, then reopen it. Your last project can open first. Tap its name to see the new demos. Older mixes can sound different because each track now processes its own copy of the previous shared effects. The [touch preview](https://danielgtaylor.github.io/rift/preview/) keeps a separate local library.
@@ -33,7 +35,7 @@ Use the arrow on a pad or right-click it to choose an effect. With the loop play
 | Wobble | Pulses per beat | Growl |
 | Screech | Resonant pitch | Bite |
 
-**Pressure** adds a third axis to every Punch FX pad. Press lightly to blend the effect with the original sound, then press harder to bring it forward. Try sweeping Talkbox sideways and easing off to let the beat through. The Z meter shows the mix.
+**Pressure** adds a third axis to every Punch FX pad with a pressure-sensitive pen or Force Touch trackpad. Press lightly to blend the effect with the original sound, then press harder to bring it forward. The Z meter shows the mix. Fingers control X and Y at full mix.
 
 **Aftertouch** shapes held synth and chromatic sample notes. Drag the Aftertouch tab onto a knob or tap it and pick **Add target**. On small screens it appears as **AT**. Start with **Vibrato** or **Cutoff**. Each finger can control pitch, vibrato, volume and pan independently. Shared controls like cutoff follow the strongest press on that track. The demos have aftertouch set up for both synths and every chromatic pad. In Sunroof, press into a long Lead note to open the filter and add vibrato and delay.
 
@@ -42,7 +44,7 @@ Try routing **Aftertouch** to **Distortion → Mix**. Press harder and watch the
 Strike closer to the bottom of a piano key to play louder. Key position and optional tilt set the strike immediately. MIDI keyboards supply their own velocity. The sequencer records strike velocity and aftertouch separately. One-shot pads keep a consistent attack.
 
 - In the Mac app or Safari, physically click a Force Touch trackpad and vary the pressure while holding. Tap-to-click has no pressure range.
-- On iPhone or iPad, turn on **Estimate pressure from finger size** under **Pressure** to use contact area. Roll from your fingertip onto the pad of your finger. This estimate varies by device and finger size. A pressure-sensitive stylus can supply direct pressure.
+- On iPhone or iPad, slide a held note up for more aftertouch and back toward the starting point to ease off. Try sliding one finger in a chord. Each note keeps its strike velocity. Slide sideways to play other notes. A pressure-sensitive stylus can supply direct pressure.
 - Open **Settings → Pressure** or **••• → Pressure** to test your device. Choose **Light**, **Normal**, **Firm** or **Off**. This setting stays on the device. When no signal is available, key position sets velocity and Punch FX plays at full strength.
 
 Open **Effects → Glitch** and try **Remix** for a shifting mix of chops, echoes, crushed hits, chirps, repeats, reversals and tape dives. **Shred** favors cuts and repeats. **Arcade** leans into pitch sweeps. Set **Rate** to choose the beat division and turn up **Chaos** for more extreme changes. **Gate** keeps the original rhythmic on/off effect. Older projects with Glitch enabled open in Gate mode.
@@ -154,7 +156,7 @@ The oscillator follows the pad's audio, trim handles and Reverse setting. Replac
 - Drag the right edge of a note horizontally to shorten or extend it. The line under the pitch shows short lengths and shaded cells show held notes. Drag vertically from the same edge to bend up or down. Double-click the edge to reset.
 - Right-click for finer control. Length ranges from 1/16 of a step to 16 steps. Bend moves up or down by up to 24 semitones. **Start bend** sets where the slide begins as a percentage of the note length. The starting pitch, duration and bend apply to the step, including its chord tones.
 - Choose a recording mode beside the red record button. Press the button or **R** to start and again to stop. **Notes + FX** records keys, aftertouch, sample hits and Punch FX into the grid. Playing slightly ahead of the beat snaps to the upcoming step, even across patterns. **Live mix** captures up to five minutes of stereo audio, including live playing and Punch FX. You can start the loop before or during the take, then listen back and save the WAV. **Space** pauses or resumes. **Shift + Space** rewinds.
-- Try routing aftertouch to **Distortion → Mix**, then record a chord and press harder. A dot on the step’s length line marks recorded pressure. Open the step editor, select a note and use **Clear** beside its curve to remove only its aftertouch. The curve follows changes to note length, pitch and repeats. You can change the target even after recording.
+- Try routing aftertouch to **Distortion → Mix**, then record a chord and slide one finger up or press harder with a pen or trackpad. A dot on the step’s length line marks recorded pressure. Open the step editor, select a note and use **Clear** beside its curve to remove only its aftertouch. The curve follows changes to note length, pitch and repeats. You can change the target even after recording.
 - To add Punch FX to an existing beat, press **R**, hold and drag a pad, then press **R** again. Orange underlines mark affected steps. The gesture remembers the effect, X/Y motion and mix pressure even if you swap pads. A new pass replaces only the time you touch. Playing a pad live temporarily takes over. Use **Vary → Clear Punch FX** to remove a pattern’s gestures while keeping its notes. **⌘Z** undoes a recording pass.
 - Select patterns A through D or turn on the chain icon to cycle all four. Copy takes a snapshot of the current pattern. Pick a destination whenever you like, even as the chain plays on. M and S mute or solo tracks in the sequence. Click a track icon to audition it.
 - **Vary** lets you try ideas for one track or clear that track in the selected pattern. **New groove** and **Clear pattern** affect every track in that pattern. On a phone, open the sliders menu in **Steps** to find **Vary**.

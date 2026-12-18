@@ -669,6 +669,22 @@ function App() {
 }
 if (touch) {
   document.documentElement.classList.add('tablet')
+  // WebKit's text loupe can still appear on a second tap with user-select:none.
+  // Cancel its native gesture only where pointer events handle the whole action.
+  // Edit mode, reset handles and ordinary controls still need the browser's clicks.
+  document.getElementById('root')!.addEventListener(
+    'touchstart',
+    (e) => {
+      const target = e.target
+      if (!e.cancelable || !(target instanceof Element)) return
+      if (
+        target.closest('.key, .sample-pads button, .punch-play, .pressure-test, .graph canvas') ||
+        (!s.editSteps && target.closest('.step') && !target.closest('.note-edge'))
+      )
+        e.preventDefault()
+    },
+    { passive: false },
+  )
   // A key or pad starts on pointerdown, but WebKit may require touchend to unlock it.
   const resume = () => {
     if (audio.context && audio.context.state !== 'running') void audio.wake()

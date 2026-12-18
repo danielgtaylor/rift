@@ -1,35 +1,47 @@
 import { pitchSlot, volumeSlot, filterSlot, effectSlots } from '../src/modulation.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { contactSize, pointerReading, setEstimateTouch, trackpadReading, setResponse } from '../src/pressure.ts'
+import { slideReading, pointerReading, trackpadReading, setResponse } from '../src/pressure.ts'
 import { Engine } from '../src/engine.ts'
 import { preset, sampleRoot } from '../src/model.ts'
 import { Punch, punchNames } from '../src/punch.ts'
 
-test('pressure prefers real readings, ignores default values and respects sensitivity', () => {
+test('each finger slides up from its own strike without using contact size or affecting velocity', () => {
+  const left = { x: 25, y: 150 }
+  const right = { x: 100, y: 110 }
+  assert.equal(slideReading(left, 145).value, 0)
+  assert.equal(slideReading(left, 110).value, 0.47)
+  assert.equal(slideReading(right, 110).value, 0)
+  assert.equal(slideReading(left, 65).value, 1)
+  assert.equal(slideReading(left, 155).value, 0)
+  try {
+    setResponse(1)
+    const light = slideReading(left, 110).value
+    setResponse(3)
+    assert.ok(light > slideReading(left, 110).value)
+    setResponse(0)
+    assert.equal(slideReading(left, 70), undefined)
+  } finally {
+    setResponse(2)
+  }
+})
+
+test('pen and trackpad pressure ignore default values and finger contact readings', () => {
   const mouse = { pointerType: 'mouse', pressure: 0.5, width: 1, height: 1 }
   assert.equal(pointerReading(mouse), undefined)
   assert.equal(pointerReading({ ...mouse, pointerType: 'touch' }), undefined)
-  const finger = { ...mouse, pointerType: 'touch', width: 16, height: 24 }
-  assert.equal(pointerReading(finger), undefined)
-  setEstimateTouch(true)
-  assert.ok(pointerReading(finger).value < contactSize(30, 30).value)
-  assert.equal(pointerReading({ ...finger, pressure: 0.77 }).value, 0.77)
+  for (const width of [16, 42, 63, 84, 104, 125])
+    assert.equal(pointerReading({ pointerType: 'touch', width, height: width, pressure: 1 }), undefined)
   assert.equal(pointerReading({ ...mouse, pointerType: 'pen', pressure: 0.86 }).source, 'Pen')
   assert.equal(trackpadReading(2.5, 2, 4).value, 0.25)
   assert.equal(trackpadReading(3).value, 1)
   assert.equal(trackpadReading(NaN), undefined)
   try {
-    setResponse(1)
-    const light = contactSize(20, 20).value
-    setResponse(3)
-    assert.ok(light > contactSize(20, 20).value)
     setResponse(0)
-    assert.equal(pointerReading(finger), undefined)
+    assert.equal(pointerReading({ pointerType: 'pen', pressure: 0.86 }), undefined)
     assert.equal(trackpadReading(1.8), undefined)
   } finally {
     setResponse(2)
-    setEstimateTouch(false)
   }
 })
 

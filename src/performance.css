@@ -320,18 +320,6 @@
   top: 4px;
   right: 3px;
 }
-.touch-estimate {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 10px;
-  font-size: 13px;
-}
-.touch-estimate input {
-  accent-color: var(--aqua);
-  width: 17px;
-  height: 17px;
-}
 .touch-hint {
   color: #adb9cc;
   font-size: 12px;
