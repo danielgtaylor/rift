@@ -1,0 +1,240 @@
+.arp-control {
+  display: flex;
+  gap: 2px;
+}
+.arp-control button,
+.arp-panel .arp-latch {
+  font-weight: 650;
+  background: #282e39;
+  border-radius: 5px;
+  color: #bfcbda;
+}
+.arp-control button:first-child {
+  flex: 1;
+}
+.arp-control button[aria-pressed='true'],
+.arp-panel .arp-latch[aria-pressed='true'] {
+  color: #101821;
+  background: var(--accent);
+}
+.arp-control button[aria-expanded='true'] {
+  color: var(--accent);
+}
+.phone-strip .arp-control {
+  border: 0;
+  flex: 0 0 70px;
+}
+.phone-strip .arp-control button:last-child {
+  min-width: 30px;
+}
+.keys[data-arp] .key:is(.latched, .down):not(.sounding) {
+  background: color-mix(in srgb, var(--accent) 32%, #303948);
+  color: white;
+  box-shadow: inset 0 -4px var(--accent);
+}
+.arp-panel {
+  position: fixed;
+  z-index: 40;
+  width: min(362px, calc(100vw - 16px));
+  overflow-y: auto;
+  padding: 13px;
+  border: 1px solid #444e60;
+  background: #191e28;
+  border-radius: 14px;
+  box-shadow: 0 18px 45px #000a;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  font-size: 13px;
+  touch-action: pan-y;
+}
+.arp-panel > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.arp-panel strong {
+  flex: 1;
+  color: var(--accent);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+}
+.arp-panel button,
+.arp-panel .select {
+  min-height: 34px;
+  min-width: 34px;
+}
+.arp-panel .arp-latch {
+  padding-inline: 10px;
+}
+.arp-panel .select {
+  justify-content: space-between;
+  background: #2a3040;
+  padding: 0 9px;
+  flex: 1;
+  gap: 2px;
+  border-radius: 6px;
+}
+.arp-panel .select:first-child {
+  flex: 1.4;
+}
+.arp-panel input {
+  flex: 1;
+}
+.arp-panel b {
+  width: 4ch;
+  text-align: right;
+}
+.arp-panel small {
+  color: #a9b4c9;
+  font-size: 12px;
+}
+.arp-panel .arp-trace,
+.arp-panel .rhythm,
+.fxdetail .rhythm {
+  display: grid;
+  grid-template-columns: repeat(16, 1fr);
+  gap: 2px;
+  height: 44px;
+  position: relative;
+  border-radius: 6px;
+  background: #10151e;
+  width: 100%;
+}
+.arp-panel .arp-trace {
+  height: 55px;
+  align-items: end;
+  background: repeating-linear-gradient(to right, #11151d 0 calc(25% - 1px), #303749 calc(25% - 1px) 25%);
+}
+.arp-trace i {
+  position: relative;
+  width: 60%;
+  height: 4px;
+  background: var(--accent);
+  border-radius: 6px;
+  margin: auto auto 0;
+  opacity: 0.6;
+}
+.arp-trace i.now {
+  opacity: 1;
+  background: white;
+  box-shadow: 0 0 8px 2px var(--accent);
+}
+.rhythm button {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  align-items: end;
+  background: #242b39;
+  border-radius: 3px;
+  touch-action: none;
+}
+.rhythm {
+  touch-action: none;
+}
+.rhythm button:nth-child(4n + 1) {
+  background: #333c50;
+}
+.rhythm button i {
+  width: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+  opacity: 0.72;
+}
+.rhythm button.now {
+  box-shadow: inset 0 0 0 1px white;
+}
+.rhythm button.now i {
+  background: white;
+  opacity: 1;
+}
+.fxdetail .rhythm {
+  height: clamp(30px, 5vh, 60px);
+}
+.voice-glide {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 6px;
+}
+.voice-glide input {
+  width: clamp(52px, 6vw, 116px);
+}
+@media (max-height: 860px) {
+  .octave:has(.arp-control) {
+    gap: 3px;
+  }
+}
+@media (max-height: 1050px) {
+  main:not(.touch) .octave:has(.write-mode):has(.arp-control) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: clamp(168px, 18vw, 236px);
+    flex: none;
+  }
+  main:not(.touch) .octave:has(.write-mode) .part-picker {
+    width: 100%;
+  }
+  .octave:has(.write-mode) b {
+    font-size: 1em;
+  }
+}
+@media (max-width: 440px), (max-height: 570px) {
+  .phone-strip:has(.arp-control) {
+    gap: 4px;
+  }
+  .phone-strip:has(.arp-control) .part-picker {
+    min-width: 56px;
+    padding-inline: 4px;
+  }
+  .phone-strip:has(.arp-control) .part-picker > svg:first-child {
+    display: none;
+  }
+  .phone-strip:has(.arp-control) .mini-grid {
+    padding-inline: 4px;
+    gap: 3px;
+  }
+  .phone-strip:has(.arp-control) .phone-octave button {
+    min-width: 30px;
+  }
+}
+@container (max-width: 360px) {
+  .phone-strip:has(.arp-control) .phone-octave b span {
+    display: none;
+  }
+  .phone-strip:has(.arp-control) .phone-octave b {
+    font-size: 11px;
+  }
+  .wide .phone-strip:has(.arp-control) {
+    gap: 2px;
+  }
+  .wide .phone-strip:has(.arp-control) .part-picker {
+    min-width: 44px;
+    padding: 0 3px;
+  }
+  .wide .phone-strip:has(.arp-control) .part-picker svg {
+    display: none;
+  }
+  .wide .phone-strip .arp-control {
+    flex-basis: 60px;
+  }
+  .wide .phone-strip .arp-control button {
+    min-width: 28px;
+  }
+  .wide .phone-strip .write-mode {
+    min-width: 70px;
+  }
+  .wide .phone-strip:has(.arp-control) .phone-octave button {
+    min-width: 25px;
+  }
+  .wide .phone-strip:has(.arp-control) > button {
+    min-width: 28px;
+  }
+  .phone-strip:has(.arp-control) .mini-grid b {
+    display: none;
+  }
+}

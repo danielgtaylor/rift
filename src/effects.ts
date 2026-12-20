@@ -36,6 +36,12 @@ class Room {
   }
 }
 
+function tapDelay(line: Float32Array, head: number, delay: number) {
+  const whole = Math.floor(delay)
+  const i = (head + line.length - whole) % line.length
+  return line[i] + (line[(i || line.length) - 1] - line[i]) * (delay - whole)
+}
+
 export class Rack {
   private effects: Effect[] = []
 
@@ -129,6 +135,20 @@ export class Rack {
           const line = this.chorus,
             n = line.length,
             head = frame % n
+          if (s.chorusMode && s.chorusMode !== 'Classic') {
+            // A short, dark delay with opposed triangle sweeps. Mode II
+            // sweeps faster and less deeply than mode I.
+            const fast = s.chorusMode === 'Juno II'
+            this.chorusPhase = (this.chorusPhase + ((fast ? 1.05 : 0.43) * (0.5 + a * 2)) / rate) % 1
+            const wobble = (4 * Math.abs(this.chorusPhase - 0.5) - 1) * b * (fast ? 0.002 : 0.0035)
+            const prev = this.chorusAge ? line[(head || n) - 1] : 0
+            line[head] = prev + ((l + r) * 0.5 - prev) * 0.54
+            if (this.chorusAge++ > rate * 0.011) {
+              l += mix * tapDelay(line, head, rate * (0.007 + wobble))
+              r += mix * tapDelay(line, head, rate * (0.007 - wobble))
+            }
+            continue
+          }
           this.chorusPhase += (0.15 + 3 * a) / rate
           const wobble = Math.sin(tau * this.chorusPhase) * b * 0.008
           line[head] = (l + r) * 0.5
@@ -156,7 +176,7 @@ export class Rack {
           l += (v[0] + v[2]) * 0.53 * mix
           r += (v[1] + v[3]) * 0.53 * mix
         } else {
-          this.glitch!.process(l, r, beat, bpm, fx, s.glitchMode ?? 'Remix')
+          this.glitch!.process(l, r, beat, bpm, fx, s.glitchMode ?? 'Remix', s.gateSteps)
           l = this.glitch!.left
           r = this.glitch!.right
         }

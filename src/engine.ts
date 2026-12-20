@@ -1,5 +1,6 @@
 import {
   type Song,
+  type Step,
   type PressureCurve,
   trackCount,
   hasEffects,
@@ -20,6 +21,17 @@ import { Modulation, Expression } from './modulation.ts'
 import { PunchPlayback } from './automation.ts'
 import { padTables } from './wavetable.ts'
 
+import { ArpClock, arpInterval, type Key } from './arp.ts'
+
+interface Run {
+  clock: ArpClock
+  age: number
+  end: number
+  track: number
+  column: number
+  cell?: Step
+  keys: Key[]
+}
 interface Hit {
   track: number
   data: Float32Array
@@ -44,6 +56,12 @@ export class Engine {
   private busL = new Float64Array(trackCount)
   private busR = new Float64Array(trackCount)
   hits: Hit[] = []
+  private runs: Run[] = []
+  private liveKeys = new Map<string, Key & { track: number }>()
+  readonly arpSteps = Array<number>(trackCount).fill(-1)
+  latched(track: number) {
+    return this.runs.find((r) => r.track === track && !r.cell)?.keys.map((k) => k.note)
+  }
   playing = false
   metro = false
   step = -1
@@ -89,7 +107,30 @@ export class Engine {
   }
   sync(song: Song, tables?: Float32Array[]) {
     this.prepare(song, tables)
+    const prior = this.song
     this.song = song
+    for (const run of [...this.runs]) {
+      const t = song.tracks[run.track]
+      if (!t.arp.on || !playsNotes(t) || (run.cell && !audible(song, run.track))) this.drop(run)
+      else if (!run.cell && !t.arp.latch) {
+        if (run.keys.some((k) => !k.down)) {
+          run.keys = run.keys.filter((k) => k.down)
+          run.clock.invalidate()
+        }
+        if (!run.keys.length) this.drop(run)
+      }
+    }
+    // Re-route held input on an Arp toggle, without adding anything to the recording.
+    for (let t = 0; t < song.tracks.length; t++) {
+      if (song.tracks[t].arp.on === prior.tracks[t].arp.on || !playsNotes(song.tracks[t])) continue
+      for (const key of this.liveKeys.values()) {
+        if (key.track !== t) continue
+        this.synths[t]?.off(key.id)
+        for (const h of this.hits) if (h.key?.id === key.id) h.cut = h.age
+        this.note(key.note, key.velocity, key.id, Infinity, t)
+        this.pressure(key.id, key.pressure)
+      }
+    }
     // Muting or soloing also cuts notes already sustained over a step boundary.
     for (let t = 0; t < synthCount; t++) {
       if (!audible(song, t)) this.synths[t].off('seq')
@@ -108,7 +149,7 @@ export class Engine {
     }
   }
   start() {
-    this.silence()
+    this.silence(true)
     this.playing = true
     this.step = -1
     this.remaining = 0
@@ -126,6 +167,10 @@ export class Engine {
   pause() {
     this.playing = false
     this.punches.pause()
+    for (const run of [...this.runs]) {
+      if (run.cell) this.arpSteps[run.track] = -1
+      else if (!run.keys.some((k) => k.down)) this.drop(run)
+    }
     this.monitored = 0
     // As with synth voices, leave manually played pads and keys alone.
     for (const h of this.hits) if (h.sequenced) h.cut = Math.min(h.age, h.cut)
@@ -138,7 +183,16 @@ export class Engine {
     this.click = 0
     this.silence()
   }
-  silence() {
+  silence(keepLive = false) {
+    if (!keepLive) this.liveKeys.clear()
+    for (const run of [...this.runs]) {
+      if (!keepLive || run.cell) this.drop(run)
+      else {
+        run.clock = new ArpClock()
+        run.column = 0
+        run.age = 0
+      }
+    }
     this.monitored = 0
     this.tiltNow = 0
     this.hits.length = 0
@@ -157,24 +211,148 @@ export class Engine {
     bendStart = 0.5,
     curve?: PressureCurve | null,
   ) {
+    const track = this.song.tracks[part]
+    if (gate === Infinity) this.liveKeys.set(id, { note, velocity, id, track: part, down: true, pressure: 0 })
+    if (gate === Infinity && track.arp.on && playsNotes(track)) {
+      let run = this.runs.find((r) => !r.cell && r.track === part)
+      if (run && !run.keys.some((k) => k.down)) {
+        this.drop(run)
+        run = undefined
+      }
+      if (!run) {
+        run = {
+          clock: new ArpClock(),
+          age: 0,
+          end: Infinity,
+          track: part,
+          column: this.playing ? Math.max(0, this.step) : 0,
+          keys: [],
+        }
+        this.runs.push(run)
+        this.tiltNow = this.tilt
+      }
+      run.keys.push(this.liveKeys.get(id)!)
+      run.clock.invalidate()
+      return
+    }
+    this.strike(note, velocity, id, gate, part, bend, bendStart, curve)
+  }
+  private strike(
+    note: number,
+    velocity: number,
+    id: string,
+    gate: number,
+    part: number,
+    bend: number,
+    bendStart: number,
+    curve?: PressureCurve | null,
+  ) {
     if (
       gate === Infinity &&
       !this.synths.some((s) => s.voices.some((v) => v.gate === Infinity)) &&
       !this.hits.some((h) => h.key?.gate === Infinity)
     )
       this.tiltNow = this.tilt
-    if (part < synthCount) this.synths[part].note(note, velocity, id, gate, bend, bendStart, this.rate, curve)
-    else this.hit(part, velocity, { note, id, gate, bend, bendStart }, id === 'seq', curve)
+    if (part < synthCount)
+      return this.synths[part].note(
+        note,
+        velocity,
+        id,
+        gate,
+        bend,
+        bendStart,
+        this.rate,
+        curve,
+        this.song.parts[part],
+      )
+    return this.hit(part, velocity, { note, id, gate, bend, bendStart }, id === 'seq', curve)
+  }
+  private drop(run: Run) {
+    this.runs.splice(this.runs.indexOf(run), 1)
+    if (!run.cell) {
+      // Release even a slow, latched pulse when its chord is replaced.
+      for (const v of this.synths[run.track]?.voices ?? [])
+        if (v.age && v.id?.startsWith('arp:')) v.gate = Math.min(v.gate, v.age)
+      for (const h of this.hits)
+        if (h.track === run.track && h.age && h.key?.id.startsWith('arp:')) h.cut = Math.min(h.cut, h.age)
+    }
+    if (!this.runs.some((r) => r.track === run.track)) this.arpSteps[run.track] = -1
+  }
+  unlatch() {
+    for (const run of [...this.runs]) if (!run.cell) this.drop(run)
+  }
+  private pulse(run: Run) {
+    const { clock, track, cell, keys, column, end } = run
+    const { arp } = this.song.tracks[track]
+    const beat = (this.rate * 60) / this.song.bpm
+    this.arpSteps[track] = clock.step(arp, cell ? column : 0)
+    const hit = clock.strike(
+      arp,
+      cell?.notes ?? keys.map((k) => k.note),
+      beat,
+      cell ? column : 0,
+      this.song.swing,
+      end,
+    )
+    if (!cell && this.playing && this.step >= 0) {
+      // A live attack is immediate. Align subsequent notes to the transport,
+      // including when a chord starts off the beat or the tempo changes.
+      const period = arpInterval(arp, 0, 0, 0)
+      const swung = period === 0.25 || period === 0.125
+      const phase = 1 - this.remaining / this.duration
+      const at = swung
+        ? (this.step + phase) / 4
+        : this.step / 4 + (this.step % 2 ? this.song.swing : 0) / 4 + (phase * this.duration) / beat
+      const next = (Math.floor(at / period + 0.2) + 1) * period
+      const swingOffset = (x: number) => Math.min(x % 0.5, 0.5 - (x % 0.5)) * this.song.swing
+      const wait = next - at + (swung ? swingOffset(next) - swingOffset(at) : 0)
+      clock.next = run.age + wait * beat
+      if (hit) hit.duration = wait * beat * arp.gate
+    }
+    if (!hit) return
+    const key = keys[hit.source]
+    const expression = this.strike(
+      hit.note,
+      Math.min(1, (cell?.velocity ?? key.velocity) * hit.accent),
+      cell ? 'seq' : 'arp:' + key.id,
+      hit.duration,
+      track,
+      cell?.bend ?? 0,
+      cell?.bendStart ?? 0.5,
+      cell?.aftertouch?.[hit.source],
+    )
+    if (!expression) return
+    if (cell) {
+      expression.offset = hit.at
+      expression.span = end
+    } else expression.target = key.pressure
   }
   pressure(id: string, value: number) {
     if (!id || !Number.isFinite(value)) return
+    const live = this.liveKeys.get(id)
+    if (live) live.pressure = clamp(value)
     for (const synth of this.synths)
       for (const voice of synth.voices)
-        if (voice.id === id && voice.gate === Infinity) voice.expression.target = clamp(value)
+        if ((voice.id === id && voice.gate === Infinity) || voice.id === 'arp:' + id)
+          voice.expression.target = clamp(value)
     for (const h of this.hits)
-      if (!h.sequenced && h.key?.id === id && h.key.gate === Infinity) h.expression.target = clamp(value)
+      if (!h.sequenced && h.key && ((h.key.id === id && h.key.gate === Infinity) || h.key.id === 'arp:' + id))
+        h.expression.target = clamp(value)
   }
   off(id: string, heldSeconds = 0) {
+    this.liveKeys.delete(id)
+    for (let i = this.runs.length - 1; i >= 0; i--) {
+      const run = this.runs[i]
+      const key = run.keys.find((k) => k.id === id && k.down)
+      if (!key) continue
+      // A press and release may both arrive before the first audio block.
+      if (!run.clock.pulse && run.keys.length === 1 && !this.song.tracks[run.track].arp.latch) this.pulse(run)
+      key.down = false
+      key.pressure = 0
+      if (!this.song.tracks[run.track].arp.latch) run.keys.splice(run.keys.indexOf(key), 1)
+      run.clock.invalidate()
+      if (!run.keys.length) this.drop(run)
+    }
     // Bound the replay of a queued tap, even if the audio context was suspended for a long time.
     const tapFrames = Math.round(this.rate * clamp(heldSeconds, 0.05, 0.25))
     for (const synth of this.synths) synth.off(id, tapFrames)
@@ -193,17 +371,19 @@ export class Engine {
       data = this.samples[t.sample]
     if (!data) return
     if (this.hits.length >= 32) this.hits.shift()
+    const expression = new Expression(curve)
     this.hits.push({
       track,
       data,
       velocity,
-      expression: new Expression(curve),
+      expression,
       key,
       sequenced,
       cut: Infinity,
       position: t.reverse ? t.end * data.length - 1 : t.trim * data.length,
       age: 0,
     })
+    return expression
   }
   monitor(track: number, pattern: number, column: number) {
     // Ignore late messages when the render thread already crossed the boundary.
@@ -242,7 +422,11 @@ export class Engine {
       if (!(this.mask & (1 << t))) continue
       const cell = rows[t][this.step]
       if (!cell || this.tick % (12 / cell.repeats) !== 0) continue
-      if (playsNotes(this.song.tracks[t], cell))
+      const track = this.song.tracks[t]
+      if (track.arp.on && playsNotes(track, cell)) {
+        const end = (gateSeconds(this.song, this.step, cell.gate) * this.rate) / cell.repeats
+        this.runs.push({ clock: new ArpClock(), end, age: 0, column: this.step, track: t, cell, keys: [] })
+      } else if (playsNotes(track, cell))
         for (let i = 0; i < cell.notes.length; i++)
           this.note(
             cell.notes[i],
@@ -261,7 +445,11 @@ export class Engine {
   control() {
     const s = this.song
     if (this.playing && (s.punches || this.punches.current))
-      this.punches.play(s.punches?.[this.pattern], this.pattern, this.step + 1 - this.remaining / this.duration)
+      this.punches.play(
+        s.punches?.[this.pattern],
+        this.pattern,
+        this.step + 1 - this.remaining / this.duration,
+      )
     this.tiltNow += (this.tilt - this.tiltNow) * 0.045
     for (let t = 0; t < synthCount; t++)
       this.synths[t].control(s.parts[t], s.tracks[t], this.beat, this.rate, this.bend, this.mod, this.tiltNow)
@@ -292,6 +480,15 @@ export class Engine {
         if (this.remaining <= 0) this.advance()
         if (this.tick < 12 && this.remaining <= this.duration * (1 - this.tick / 12)) this.trigger()
         this.remaining--
+      }
+      for (let j = this.runs.length - 1; j >= 0; j--) {
+        const run = this.runs[j]
+        if (run.cell && !this.playing) continue
+        if (run.age >= run.end) this.drop(run)
+        else {
+          if (run.age >= run.clock.next) this.pulse(run)
+          run.age++
+        }
       }
       if ((i & 15) === 0) this.control()
       let l = 0,
@@ -347,10 +544,10 @@ export class Engine {
         }
         let pitch = t.tune + h.expression.pitch
         if (key) {
-          if (key.gate === Infinity) key.tilt = this.tiltNow
+          if (key.gate === Infinity || key.id.startsWith('arp:')) key.tilt = this.tiltNow
           pitch += key.note - sampleRoot + this.bend * 2 + (key.tilt ?? 0)
           if (key.bend) {
-            const x = clamp((h.age / Math.max(1, key.gate) - key.bendStart) / (1 - key.bendStart))
+            const x = clamp((h.expression.fraction(h.age, key.gate) - key.bendStart) / (1 - key.bendStart))
             pitch += key.bend * x * x * (3 - 2 * x)
           }
         }

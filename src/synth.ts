@@ -2,12 +2,14 @@ import {
   clamp,
   celloWave,
   guitarWave,
+  jpWave,
   pianoWave,
   type Patch,
   type Track,
   type PressureCurve,
 } from './model.ts'
 import { Bow } from './cello.ts'
+import { sawWave, basicWave, noiseWave, Noise, sineWave } from './basic.ts'
 import { Hammer } from './piano.ts'
 import { Pick, Stack } from './guitar.ts'
 import {
@@ -23,6 +25,9 @@ import { wave, tau } from './sound.ts'
 import { padWave } from './wavetable.ts'
 
 const unisonOffset = 0.111
+// Seven saws share the existing eight unison slots. Spread in frequency
+// ratios is intentionally uneven on either side of the central pitch.
+const jpSpread = [-0.11, -0.062, -0.0195, 0, 0.0199, 0.0622, 0.107]
 
 // Topology-preserving state-variable filter. Each part owns its own stereo history.
 class Filter {
@@ -30,13 +35,37 @@ class Filter {
   i2 = 0
   i3 = 0
   i4 = 0
+  // Three or four trapezoidal one-poles. Solve the linear feedback path
+  // at the current sample, then soften the input to the first pole.
+  ladder(x: number, g: number, feedback: number, acid: boolean) {
+    const a = g / (1 + g)
+    const b = 1 - a
+    let state = (this.i1 * a + this.i2) * a + this.i3
+    if (!acid) state = state * a + this.i4
+    const loop = a * a * a * (acid ? 1 : a)
+    const input = (x - feedback * state * b) / (1 + feedback * loop)
+    let out = Math.tanh(input) * a + this.i1 * b
+    this.i1 = 2 * out - this.i1
+    out = a * out + this.i2 * b
+    this.i2 = 2 * out - this.i2
+    const band = out
+    out = a * out + this.i3 * b
+    this.i3 = 2 * out - this.i3
+    if (acid) return (out + 0.82 * (band - out)) * (1 + feedback * 0.54)
+    out = a * out + this.i4 * b
+    this.i4 = 2 * out - this.i4
+    return out * (1 + feedback * 0.37)
+  }
   run(x: number, g: number, k: number, a: number, type: number) {
+    if (type >= 6) return this.ladder(x, g, k, type === 6)
+    if (type === 5) x = Math.tanh(x * 1.25)
     const band = a * (this.i1 + g * (x - this.i2)),
       low = this.i2 + g * band
     this.i1 = 2 * band - this.i1
     this.i2 = 2 * low - this.i2
-    if (type === 1) {
-      const b = a * (this.i3 + g * (low - this.i4)),
+    if (type === 1 || type === 5) {
+      const second = type === 5 ? 1 / (1 + g * (g + 1.25)) : a
+      const b = second * (this.i3 + g * (low - this.i4)),
         y = this.i4 + g * b
       this.i3 = 2 * b - this.i3
       this.i4 = 2 * y - this.i4
@@ -61,6 +90,9 @@ interface Voice {
   bendStart: number
   pitch: number
   glide: number
+  slide: number
+  slideTime: number
+  fade?: boolean
   frequency: number
   phases: Float64Array
   stage: number
@@ -70,6 +102,7 @@ interface Voice {
   picks?: Pick[]
   hammers?: Hammer[]
   bows?: Bow[]
+  noise?: Noise[]
 }
 
 // Source-specific excitation and decay use elapsed note time. String modes lose
@@ -138,6 +171,10 @@ export class Synth {
   positions = [0, 0]
   warp = [0, 0]
   levels = [0, 0]
+  private held: { note: number; velocity: number; id: string; expression: Expression }[] = []
+  private lastPitch = 0
+  private monoPatch?: Patch
+  private sampleRate = 0
   increment = new Float64Array(16)
   pan = new Float32Array(16)
   note(
@@ -149,38 +186,91 @@ export class Synth {
     bendStart: number,
     rate: number,
     curve?: PressureCurve | null,
+    patch?: Patch,
   ) {
+    const mono = patch?.mode === 'Mono' || patch?.mode === 'Legato'
+    const previous = mono ? this.voices.at(-1) : undefined
+    const connected = previous && previous.age < previous.gate
+    const legato = connected && patch?.mode === 'Legato'
+    const from = connected ? previous.pitch : patch?.mode === 'Mono' ? this.lastPitch : 0
+    const expression = new Expression(curve)
+    if (mono) {
+      this.monoPatch = patch
+      this.sampleRate = rate
+      if (gate === Infinity) this.held.push({ id, note, velocity, expression })
+      if (legato) this.voices.pop()
+      for (const v of this.voices) {
+        v.gate = Math.min(v.gate, v.age)
+        v.fade = true
+      }
+    }
     if (this.voices.length >= 16) this.voices.shift()
-    const phases = new Float64Array(16)
-    for (let k = 0; k < 16; k++) phases[k] = (k % 8) * unisonOffset
+    const phases = legato ? previous.phases : new Float64Array(16)
+    if (!legato) {
+      let seed = (this.stroke + 11) * 7919 + note * 149
+      for (let k = 0; k < 16; k++) {
+        if (patch?.oscs[k >> 3].wave === jpWave) {
+          seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+          phases[k] = seed / 4294967296
+        } else phases[k] = (k % 8) * unisonOffset
+      }
+    }
     const frequency = (440 / rate) * 2 ** ((note - 69) / 12)
+    const slideTime = from ? (patch?.glide ?? 0) * rate : 0
+    if (mono) this.lastPitch = frequency
     this.voices.push({
       note,
       velocity,
-      expression: new Expression(curve),
+      expression,
       id,
       age: 0,
       gate,
       release: -1,
-      level: 0,
+      level: legato ? previous.level : 0,
       phases,
       bend,
       bendStart,
       frequency,
       glide: 0,
-      pitch: frequency,
-      stage: 0,
-      progress: 0,
+      pitch: slideTime ? from : frequency,
+      slide: slideTime ? Math.log2(from / frequency) : 0,
+      slideTime,
+      stage: legato ? previous.stage : 0,
+      progress: legato ? previous.progress : 0,
       seed: note * 149,
       stroke: this.stroke++,
     })
+    return expression
   }
   off(id?: string, tapFrames = 0) {
+    if (id === undefined) {
+      this.held.length = 0
+      this.lastPitch = 0
+    } else if (this.held.length) {
+      const top = this.held.at(-1)
+      this.held = this.held.filter((k) => k.id !== id)
+      const back = this.held.at(-1)
+      if (back && top?.id === id && this.voices.at(-1)?.id === id) {
+        this.held.pop()
+        const next = this.note(
+          back.note,
+          back.velocity,
+          back.id,
+          Infinity,
+          0,
+          0.5,
+          this.sampleRate,
+          null,
+          this.monoPatch,
+        )
+        next.target = back.expression.target
+      }
+    }
     for (const v of this.voices) {
       if (id !== undefined && v.id !== id) continue
       // A live press and release can arrive together before the first audio block.
       // Give that tap its own gate so reusing the pointer cannot cut it short.
-      if (id !== undefined && v.age === 0 && v.gate === Infinity && tapFrames > 0) {
+      if (id !== undefined && v.age === 0 && !v.level && v.gate === Infinity && tapFrames > 0) {
         v.gate = tapFrames
         v.id = undefined
       } else v.gate = Math.min(v.age, v.gate)
@@ -188,6 +278,12 @@ export class Synth {
   }
   // Resolve parameters every 16 audio frames, independently of UI refresh.
   control(p: Patch, track: Track, beat: number, rate: number, bend: number, mod: number, tilt = 0) {
+    if (this.monoPatch) this.monoPatch = p
+    if (this.monoPatch && (!p.mode || p.mode === 'Poly')) {
+      this.held.length = 0
+      this.monoPatch = undefined
+      this.lastPitch = 0
+    }
     this.modulation.update(p.lfos, beat, 16 / rate)
     let pressure = 0
     for (const v of this.voices) {
@@ -206,17 +302,20 @@ export class Synth {
     let peak = 0
     for (const v of this.voices) {
       peak = Math.max(peak, v.level)
-      if (v.gate === Infinity) v.pitch = v.frequency * 2 ** ((tilt + v.expression.pitch) / 12)
-      else if (v.bend || (v.expression.curve && v.age < v.gate)) {
+      const live = v.gate === Infinity || v.id?.startsWith('arp:')
+      if (live || v.slideTime || v.bend || (v.expression.curve && v.age < v.gate)) {
         if (v.bend) {
-          const t = clamp((v.age / Math.max(1, v.gate) - v.bendStart) / (1 - v.bendStart))
+          const t = clamp((v.expression.fraction(v.age, v.gate) - v.bendStart) / (1 - v.bendStart))
           v.glide = v.bend * t * t * (3 - 2 * t)
         }
-        v.pitch = v.frequency * 2 ** ((v.glide + v.expression.pitch) / 12)
+        const slide = v.slideTime ? v.slide * Math.max(0, 1 - v.age / v.slideTime) : 0
+        v.pitch = v.frequency * 2 ** (slide + (v.glide + v.expression.pitch + (live ? tilt : 0)) / 12)
       }
     }
     const c = filterSlot
-    this.k = 2 - 1.74 * clamp(f.resonance + m[c + 1] * 0.5)
+    const res = clamp(f.resonance + m[c + 1] * 0.5)
+    this.k =
+      f.type === 5 ? 1.32 - res * 1.15 : f.type === 6 ? 7.6 * res : f.type === 7 ? 3.88 * res : 2 - 1.74 * res
     this.drive = 1 + 5 * clamp(f.drive + m[c + 2] * 0.5)
     const env = clamp(f.env + m[c + 3], -1, 1)
     this.cutoff = clamp(f.cutoff * 2 ** (env * peak * 3 + m[c] * 3 + mod), 25, rate * 0.45)
@@ -228,18 +327,26 @@ export class Synth {
     this.volR = volume * (1 + Math.min(0, pan))
     for (let o = 0; o < 2; o++) {
       const osc = p.oscs[o],
-        n = osc.voices,
+        jp = osc.wave === jpWave,
+        n = jp ? 7 : osc.voices,
         base = o * 5
       this.positions[o] = clamp(osc.position + m[base] * 0.5 + mod * 0.4)
       this.warp[o] = clamp(osc.warp + m[base + 1] * 0.5)
       const detune = clamp(osc.detune + m[base + 2] * 0.5)
       const tune = osc.tune + m[base + 3] * 12 + m[pitchSlot] + bend * 2
-      this.levels[o] = clamp(osc.level + m[base + 4] * 0.5) / Math.sqrt(n)
+      const level = clamp(osc.level + m[base + 4] * 0.5)
+      this.levels[o] = jp ? level / Math.sqrt(1 + 6 * this.positions[o] ** 2) : level / Math.sqrt(n)
       for (let i = 0; i < n; i++) {
         const k = o * 8 + i,
           spread = n === 1 ? 0 : (i * 2) / (n - 1) - 1
-        this.increment[k] = 2 ** (tune / 12 + spread * detune * 0.08)
-        this.pan[k] = spread * (osc.wave === guitarWave ? 1 : 0.72)
+        if (jp) {
+          const amount = 0.18 * detune + 0.82 * detune ** 4
+          this.increment[k] = 2 ** (tune / 12) * (1 + jpSpread[i] * amount)
+          this.pan[k] = spread * this.warp[o]
+        } else {
+          this.increment[k] = 2 ** (tune / 12 + spread * detune * 0.08)
+          this.pan[k] = spread * (osc.wave === guitarWave ? 1 : 0.72)
+        }
       }
     }
   }
@@ -274,7 +381,7 @@ export class Synth {
         v.progress = Math.min(1, v.progress + 2 / rate)
       } else {
         v.level = v.release * (1 - v.progress) ** 2
-        v.progress += 1 / this.release
+        v.progress += v.fade ? 1 / (rate * 0.003) : 1 / this.release
         if (v.progress >= 1 || v.level < 0.00001) {
           this.voices.splice(j, 1)
           continue
@@ -292,6 +399,19 @@ export class Synth {
           warp = this.warp[o]
         const pitch =
           osc.wave === 14 ? v.pitch * (1 + z * 4 * Math.exp(-seconds * (32 + warp * 95))) : v.pitch
+        if (osc.wave === jpWave) {
+          for (let u = 0; u < 7; u++) {
+            const idx = o * 8 + u
+            const step = this.increment[idx] * pitch
+            if (step < 0.5) {
+              const y = gain * (u === 3 ? 1 : z) * basicWave(sawWave, v.phases[idx], 0, 0, step)
+              l += y * (1 - this.pan[idx]) * panL
+              r += y * (1 + this.pan[idx]) * panR
+            }
+            v.phases[idx] += step
+          }
+          continue
+        }
         if (osc.wave === pianoWave || osc.wave === celloWave) {
           const source =
             osc.wave === pianoWave
@@ -322,14 +442,21 @@ export class Synth {
         }
         for (let u = 0; u < osc.voices; u++) {
           const idx = o * 8 + u
-          const signal =
-            gain *
-            (osc.wave >= padWave
-              ? wave(osc.wave, v.phases[idx], z, warp, this.tables[osc.wave - padWave])
-              : oscillator(osc.wave, v.phases[idx], z, warp, v, seconds))
+          const step = this.increment[idx] * pitch
+          let sample: number
+          if (osc.wave >= padWave)
+            sample = wave(osc.wave, v.phases[idx], z, warp, this.tables[osc.wave - padWave])
+          else if (osc.wave === noiseWave) {
+            const noise = (v.noise ??= [])
+            const source = (noise[idx] ??= new Noise(v.seed + v.stroke * 7919 + idx * 104729))
+            sample = source.read(z, warp)
+          } else if (osc.wave >= sineWave) {
+            sample = step < 0.5 ? basicWave(osc.wave, v.phases[idx], z, warp, step) : 0
+          } else sample = oscillator(osc.wave, v.phases[idx], z, warp, v, seconds)
+          const signal = gain * sample
           l += signal * (1 - this.pan[idx]) * panL
           r += signal * (1 + this.pan[idx]) * panR
-          v.phases[idx] += this.increment[idx] * pitch
+          v.phases[idx] += step
         }
       }
       v.age++
@@ -355,6 +482,7 @@ export class Synth {
   }
   visual() {
     return {
+      phases: this.voices.at(-1)?.phases,
       ampTrace: this.ampTail > 0 ? this.ampTrace : undefined,
       ampHead: this.ampHead,
       positions: this.positions,

@@ -1,8 +1,10 @@
+import { makeArp, type Arp } from './arp.ts'
 import { arrangements, type Arrangement } from './arrangements.ts'
+import { jpWave, basicShapes, isBasic, pulseWave, morphWave, noiseWave } from './basic.ts'
 import { drumNames } from './drums.ts'
 import { tones } from './tones.ts'
 import { defaultPads } from './pads.ts'
-import { instrument, patchNames } from './patches.ts'
+import { initSound, instrument, patchNames } from './patches.ts'
 import { lfo, type Lfo, type ModSource } from './modulation.ts'
 export const clamp = (x: number, min = 0, max = 1) => Math.max(min, Math.min(max, x))
 export const colors = ['#47ead2', '#71c6ff', '#ff8279', '#ffb562', '#f3d76b', '#b597ff', '#f388c7']
@@ -29,11 +31,36 @@ export const shapes = [
   'Shred FM',
   'Upright Piano',
   'Solo Cello',
+  ...basicShapes,
+  'JP Super Saw',
 ]
+export { jpWave }
 export const guitarWave = 18
 export const pianoWave = 20
 export const celloWave = 21
-export const filterTypes = ['Low Pass 12', 'Low Pass 24', 'High Pass', 'Band Pass', 'Notch']
+// Keep oscillator controls and modulation destinations in sync.
+export function waveControls(id: number) {
+  if (id === jpWave) return ['Mix', 'Width']
+  if (id === pianoWave) return ['Tone', 'Felt']
+  if (id === celloWave) return ['Tone', 'Bite']
+  if (id === guitarWave) return ['Tone', 'Gain']
+  if (id === noiseWave) return ['Color', 'Hold']
+  if (id === pulseWave) return ['Width', 'Warp']
+  if (id === morphWave) return ['Morph', 'Warp']
+  return [isBasic(id) ? 'Phase' : 'Position', 'Warp']
+}
+export const filterTypes = [
+  'Low Pass 12',
+  'Low Pass 24',
+  'High Pass',
+  'Band Pass',
+  'Notch',
+  'JP Low Pass',
+  'Acid 18',
+  'Ladder 24',
+]
+export const voiceModes = ['Poly', 'Mono', 'Legato'] as const
+export const chorusModes = ['Classic', 'Juno I', 'Juno II'] as const
 export const divisions = ['2 bars', '1 bar', '1/2', '1/4', '1/8', '1/16', '1/32']
 export const notes = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B']
 export const noteName = (n: number) => notes[n % 12] + (Math.floor(n / 12) - 1)
@@ -72,7 +99,7 @@ export const trackCount = synthCount + 5
 export const patterns = ['A', 'B', 'C', 'D']
 export const pianoKeys = 'awsedftgyhujkolp;'
 export const fxNames = ['Distortion', 'Chorus', 'Delay', 'Reverb', 'Glitch']
-export const glitchModes = ['Remix', 'Shred', 'Arcade', 'Gate'] as const
+export const glitchModes = ['Remix', 'Shred', 'Arcade', 'Gate', 'Trance Gate', 'Pump'] as const
 export type GlitchMode = (typeof glitchModes)[number]
 export const patternIndex = (i: number) => (i >= patterns.length ? 0 : i)
 export const pct = (n: number) => Math.round(n * 100) + '%'
@@ -108,6 +135,7 @@ export interface Step {
 }
 export type Pattern = (Step | null)[][]
 export interface Track {
+  arp: Arp
   rack: RackSettings
   aftertouch: ModSource
   name: string
@@ -130,6 +158,8 @@ export interface Effect {
 }
 
 export interface Patch {
+  mode?: (typeof voiceModes)[number]
+  glide?: number
   name: string
   oscs: Osc[]
   filter: { on: boolean; type: number; cutoff: number; resonance: number; env: number; drive: number }
@@ -141,6 +171,8 @@ export interface RackSettings {
   fx: Effect[]
   bypass: boolean
   fxOrder: number[]
+  chorusMode?: (typeof chorusModes)[number]
+  gateSteps?: number[]
   glitchMode?: GlitchMode
   driveMode?: (typeof driveModes)[number]
 }
@@ -207,7 +239,14 @@ function makeRack(): RackSettings {
   }
 }
 export const hasEffects = (rack: RackSettings) => !rack.bypass && rack.fx.some((f) => f.on)
+// Init is an explicit reset. Browsing patches never changes a track's effects.
+export function initPart(song: Song, part: number) {
+  song.parts[part] = initSound()
+  song.tracks[part].rack = makeRack()
+  song.tracks[part].aftertouch = { on: true, routes: [] }
+}
 export const makeTrack = (sample: number): Track => ({
+  arp: makeArp(),
   rack: makeRack(),
   aftertouch: { on: true, routes: [] },
   sample,
@@ -368,6 +407,7 @@ export function preset(index = 0): Song {
         : makeTrack(typeof sound === 'string' ? -1 : sound)
     if (i < synthCount) track.name = i === 0 ? 'Lead' : 'Bass'
     track.chromatic = i === 6 || (i === 5 && fourthPadPitched)
+    if (p.arp?.track === i) Object.assign(track.arp, p.arp.settings, { on: true })
     track.volume = volume
     track.pan = pan
     track.aftertouch.routes = routes[i].map(([slot, amount]) => ({ slot, amount }))
@@ -375,10 +415,11 @@ export function preset(index = 0): Song {
     // Put enabled inserts in score order. Disabled slots remain available for editing.
     const order = inserts.map((ins) => ins.slot)
     rack.fxOrder = [...order, ...rack.fxOrder.filter((slot) => !order.includes(slot))]
-    for (const { slot, mix, a, b, mode, glitch } of inserts) {
+    for (const { slot, mix, a, b, mode, glitch, chorus } of inserts) {
       rack.fx[slot] = { on: true, mix, a, b }
       if (mode) rack.driveMode = mode
       if (glitch) rack.glitchMode = glitch
+      if (chorus) rack.chorusMode = chorus
     }
     return track
   })
@@ -417,6 +458,7 @@ export function upgradeSong(input: (Song | LegacySong) & Partial<RackSettings>):
               glitchMode: glitchMode ?? (fx[4].on ? 'Gate' : 'Remix'),
             }
           : makeRack()
+      track.arp ??= makeArp()
       track.aftertouch ??= { on: true, routes: [] }
       if (track.chromatic !== undefined) return
       track.chromatic = false

@@ -1,4 +1,7 @@
+import { Rhythm } from './Arp.tsx'
+import { tranceSteps } from './glitch.ts'
 import { tilt } from './motion.ts'
+import { basicPosition, holdSamples, isBasic, morphWave, noiseWave, pulseWave, pulseWidth } from './basic.ts'
 import { SourceTab, useModulation } from './Routing.tsx'
 import { effectSlots, lfoColors, filterSlot, envelopeSlot } from './modulation.ts'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -48,10 +51,13 @@ import {
 import {
   synthCount,
   shapes,
+  waveControls,
   guitarWave,
   pianoWave,
   celloWave,
   glitchModes,
+  chorusModes,
+  jpWave,
   driveModes,
   colors,
   sampleIds,
@@ -71,6 +77,14 @@ import { padWave } from './wavetable.ts'
 
 function Synth() {
   const o = currentPart().oscs[s.osc]
+  const [position, warp] = waveControls(o.wave)
+  const noise = o.wave === noiseWave
+  function display(n: number) {
+    if (noise) return n === 0 ? 'White' : n === 1 ? 'Pink' : pct(n)
+    if (o.wave === pulseWave) return pct(pulseWidth(n))
+    if (o.wave === morphWave) return pct(n)
+    return isBasic(o.wave) ? Math.round(360 * n) + '°' : pct(n)
+  }
   const guitar = o.wave === guitarWave,
     piano = o.wave === pianoWave,
     cello = o.wave === celloWave,
@@ -81,40 +95,54 @@ function Synth() {
       <div className="knobs">
         <Knob
           slot={s.osc * 5 + 0}
-          label={sampled ? 'Tone' : 'Position'}
+          label={position}
+          format={display}
           value={o.position}
           set={(n) => (o.position = n)}
-          reset={sampled ? 0.7 : 0}
+          reset={sampled ? 0.7 : basicPosition(o.wave)}
         />
         <Knob
           slot={s.osc * 5 + 1}
-          label={guitar ? 'Gain' : piano ? 'Felt' : cello ? 'Bite' : 'Warp'}
+          label={warp}
+          format={noise ? (n) => holdSamples(n) + '×' : pct}
           value={o.warp}
           set={(n) => (o.warp = n)}
           reset={guitar ? 0.8 : 0}
         />
-        <Knob
-          label="Unison"
-          value={o.voices}
-          set={(n) => (o.voices = n)}
-          min={1}
-          max={8}
-          step={1}
-          format={(n) => n + 'v'}
-          reset={1}
-        />
-        <Knob slot={s.osc * 5 + 2} label="Detune" value={o.detune} set={(n) => (o.detune = n)} reset={0.1} />
-        <Knob
-          slot={s.osc * 5 + 3}
-          label="Tune"
-          value={o.tune}
-          set={(n) => (o.tune = n)}
-          min={-24}
-          max={24}
-          step={1}
-          format={(n) => signed(n) + ' st'}
-          reset={0}
-        />
+        {o.wave !== jpWave && (
+          <Knob
+            label="Unison"
+            value={o.voices}
+            set={(n) => (o.voices = n)}
+            min={1}
+            max={8}
+            step={1}
+            format={(n) => n + 'v'}
+            reset={1}
+          />
+        )}
+        {!noise && (
+          <>
+            <Knob
+              slot={s.osc * 5 + 2}
+              label="Detune"
+              value={o.detune}
+              set={(n) => (o.detune = n)}
+              reset={0.1}
+            />
+            <Knob
+              slot={s.osc * 5 + 3}
+              label="Tune"
+              value={o.tune}
+              set={(n) => (o.tune = n)}
+              min={-24}
+              max={24}
+              step={1}
+              format={(n) => signed(n) + ' st'}
+              reset={0}
+            />
+          </>
+        )}
         <Knob slot={s.osc * 5 + 4} label="Level" value={o.level} set={(n) => (o.level = n)} reset={0.8} />
       </div>
     </div>
@@ -877,6 +905,19 @@ export function Effects() {
                   }
                 />
               )}
+              {detail === 1 && (
+                <MenuSelect
+                  label="Chorus style"
+                  list={[...chorusModes]}
+                  index={chorusModes.indexOf(rack.chorusMode ?? 'Classic')}
+                  select={(i) =>
+                    edit(() => {
+                      rack.chorusMode = chorusModes[i]
+                      fx.on = true
+                    })
+                  }
+                />
+              )}
               {detail === 4 && (
                 <MenuSelect
                   label="Glitch style"
@@ -884,7 +925,12 @@ export function Effects() {
                   index={glitchModes.indexOf(rack.glitchMode ?? 'Remix')}
                   select={(i) =>
                     edit(() => {
-                      rack.glitchMode = glitchModes[i]
+                      const mode = (rack.glitchMode = glitchModes[i])
+                      if (mode === 'Trance Gate' || mode === 'Pump') {
+                        fx.a = mode === 'Pump' ? 3 : 5
+                        fx.b = mode === 'Pump' ? 0.65 : 0.88
+                        fx.mix = mode === 'Pump' ? 0.72 : 1
+                      }
                       fx.on = true
                     })
                   }
@@ -909,24 +955,50 @@ export function Effects() {
               )}
               <Knob
                 slot={effectSlots[detail] + (detail === 2 || detail === 4 ? 1 : 2)}
-                label={detail === 4 && rack.glitchMode !== 'Gate' ? 'Chaos' : b}
+                label={
+                  detail !== 4
+                    ? b
+                    : rack.glitchMode === 'Pump'
+                      ? 'Recovery'
+                      : rack.glitchMode === 'Trance Gate' || rack.glitchMode === 'Gate'
+                        ? b
+                        : 'Chaos'
+                }
                 value={fx.b}
                 set={(n) => (fx.b = n)}
               />
               <Knob slot={effectSlots[detail]} label="Mix" value={fx.mix} set={(n) => mix(detail, n)} />
             </div>
-            <div>
-              <button className="soft" onClick={() => show(-1)}>
-                All effects
-              </button>
-              {detail === 4 && rack.glitchMode !== 'Gate' && fx.on && !rack.bypass && <GlitchReadout />}
-            </div>
+            {detail === 4 && rack.glitchMode === 'Trance Gate' ? (
+              <Rhythm
+                gate
+                values={rack.gateSteps ?? tranceSteps}
+                paint={(i, v) => {
+                  ;(rack.gateSteps ??= [...tranceSteps])[i] = v
+                  fx.on = true
+                }}
+              />
+            ) : (
+              <div>
+                <button className="soft" onClick={() => show(-1)}>
+                  All effects
+                </button>
+                {detail === 4 &&
+                  rack.glitchMode !== 'Gate' &&
+                  rack.glitchMode !== 'Pump' &&
+                  fx.on &&
+                  !rack.bypass && <GlitchReadout />}
+              </div>
+            )}
           </div>
         ) : (
           rack.fxOrder.map((idx, i) => {
             const fx = rack.fx[idx],
               { icon: Icon, color } = effects[idx],
-              name = fxNames[idx]
+              name =
+                idx === 4 && (rack.glitchMode === 'Pump' || rack.glitchMode === 'Trance Gate')
+                  ? rack.glitchMode
+                  : fxNames[idx]
             return (
               <div
                 key={idx}

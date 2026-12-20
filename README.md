@@ -47,7 +47,7 @@ On a phone or tablet, open **•••** or **Settings** and tap **Enable tilt**
 
 Tap the current project name and choose **New beat** for an empty four-bar project with Sunroof’s instruments. It starts with pattern A looping at 120 BPM. Tap **Save project** in that same menu to name your work.
 
-Open **Projects & demos** to see your saved projects and fifteen demos. The two lines in each preview show the melody and bass across all four bars. Each demo loads the entire arrangement and keeps your master volume. **Return to draft** brings back the last unsaved project you left, even after browsing several demos and reopening Rift. **Earlier drafts** lists up to two more. Save a named project with **⌘S** to keep it permanently on this device.
+Open **Projects & demos** to see your saved projects and sixteen demos. The two lines in each preview show the melody and bass across all four bars. Each demo loads the entire arrangement and keeps your master volume. **Return to draft** brings back the last unsaved project you left, even after browsing several demos and reopening Rift. **Earlier drafts** lists up to two more. Save a named project with **⌘S** to keep it permanently on this device.
 
 Choose **Lead sound** or **Bass sound** to change a single instrument while keeping your beat and samples. **Wave** changes just the selected oscillator. Undo with **⌘Z**.
 
@@ -102,6 +102,7 @@ Each demo plays A through D by default. Select a letter to loop one bar, then cl
 | Jawbreaker | Hard dubstep | 146 | Follow the snare roll in B into the drop in C. Solo Bass and Razor together. Hold F2 on Razor and press to change the growl and gate while staying in tune. |
 | Rust Ritual | Industrial | 107 | Solo Arc Welder and Scrapyard. Drag Crush across the beat. |
 | Jump Start | Hard techno | 152 | Solo Hard Kick and Bass together. Listen to the bass between kicks and the gap at the end of B. Bring back Lead to hear the hook return in harmony in C. |
+| First Light | Uplifting trance | 138 | Open Lead’s Arp settings and change Played to Up/down. Listen for the kick returning in C. Select Halo to draw a new Trance Gate rhythm. |
 
 **Cup Club** starts with one synthesized **Cup Tap**. The five pads turn it into a kick, rim hit, reversed swell, chromatic bass and keys. On Lead, **Ripple** scans Cup Keys on oscillator A and the reversed Cup Rise on B. Aftertouch moves the scan toward the attack and increases Warp. On Bass, **Undertow** combines Cup Bass with Cup Rim through a stepped filter. Tap **Sampler** to see the original trims and effects.
 
@@ -109,7 +110,26 @@ Each demo plays A through D by default. Select a letter to loop one bar, then cl
 
 Both play at the same time. Click a track name or the **Lead** or **Bass** tab to choose which instrument the keyboard, MIDI input and recorder control. Each part has its own keyboard octave, oscillators, filter, envelope and two LFOs. Each synth and sample has its own effects rack. The name in the Effects header follows the selected instrument. A colored dot in the sequencer marks tracks with active effects. Only Punch FX act on the combined mix.
 
-Use the arrows beside **Lead sound** or **Bass sound** to hear each instrument, or tap the sound name for the list. Pick any of 55 patches for either part without changing the other part or the pattern. Try **Copper Bells** over **Deep Sub**, **Bamboo Air** over **Nylon String**, or **Pixel Arp** over **Wobble**. Use the waveform menu on the left to change just one oscillator.
+Use the arrows beside **Lead sound** or **Bass sound** to hear each instrument, or tap the sound name for the list. Pick any of 59 patches for either part without changing the other part or the pattern. Try **Copper Bells** over **Deep Sub**, **Bamboo Air** over **Nylon String**, or **Pixel Arp** over **Wobble**. Use the waveform menu on the left to change just one oscillator.
+
+### Start with a basic waveform
+
+Choose **Init** in **Lead sound** or **Bass sound** to start with one clean sine. This resets the selected synth, its effects and its aftertouch assignments in one undoable step. Your patterns, mixer and other instruments stay as they were. The sound arrows skip Init.
+
+Open **Wave → Basic Shapes** on either oscillator. Picking a basic shape resets its shape controls and keeps your tuning, unison and modulation routes.
+
+- **Sine**, **Triangle**, **Saw** and **Square** start clean. Turn **Phase** to shift one oscillator relative to the other, or **Warp** to reshape it.
+- **Pulse** starts at 25% width. Widen it to 50% for a square wave.
+- **Basic Morph** blends from sine through triangle and saw to square. Tap a shape name below the wave or drag along the scale. For a slow sweep, set **Morph** to 50%, drag **LFO 1** onto it and turn up the LFO depth and routing amount.
+- **Noise** starts white. Turn **Color** toward **Pink** for a softer sound with equal energy per octave. A dedicated filter colors the noise, leaving the synth filter free. Raise **Hold** to repeat each noise sample for a crunchy, digital texture.
+
+### Play an arpeggio
+
+Tap **Arp** beside the keyboard, then hold a chord. Try **A D G** on a computer keyboard. The brighter key follows the sounding note. Tap the arrow beside Arp to change the order, rate, octave range or gate length. **T** marks triplets. **Latch** keeps a chord going until you play a new one. Turn Latch off or switch instruments to release it.
+
+Tap the 16 rhythm bars to cycle through a hit, a rest and an accent. Drag to paint several at once. In the sequencer, enter a chord and tap **Hold** to extend it across empty steps. The rhythm follows the bar as the chords change. **Notes + FX** keeps the original chord, length and pressure editable. Switch Arp off to hear the chord together. MIDI and audio exports include the generated notes.
+
+Lead, Bass and each chromatic sample have independent Arp settings. One-shots keep their usual pad controls.
 
 ### Turn a sample into a wavetable
 
@@ -127,6 +147,9 @@ The oscillator follows the pad's audio, trim handles and Reverse setting. Replac
 ## Sound design
 
 - Drag the wave vertically to scan through a table and horizontally to warp it. Try OSC B an octave below OSC A. The stacked and flat views show the selected oscillator. Sources such as FM Bell, Plucked String and Breath also change over the lifetime of a note.
+- Try **JP Super Saw** for seven detuned saws. **Mix** blends the six outer voices into the center, **Width** spreads them in stereo and **Detune** controls their tuning. **Skyline** and **Afterglow** pair it with **JP Low Pass**.
+- In **Envelope**, switch **Poly** to **Mono** to play one note at a time. **Legato** keeps the envelope going when notes overlap. **Glide** controls slide time. Try overlapping notes on **Lemon Drop** with the **Acid 18** filter, or switch to **Slip Drive** for **Ladder 24** bass.
+- In **Chorus**, try **Juno I** or the faster **Juno II**. In **Glitch**, select **Trance Gate** and draw 16 volume levels, or try **Pump** for a tempo-synced dip and recovery. Pump follows the clock even when the kick is muted.
 - Choose **Upright Piano** to play a sampled acoustic piano. Drag the display vertically for **Tone** and sideways for **Felt**. Play softly for a darker attack.
 - Choose **Solo Cello** for a sustained bowed string. Drag vertically for **Tone** and sideways for **Bite**, the strength of the short bow attack. Try **Cantabile** for melody or **Black Rosin** for sharper low strokes.
 - Choose **Amp Stack** for sampled electric guitar. Drag the display vertically for Tone and horizontally for amp Gain. The bright line follows the cabinet output as you play. Unison at 2v plays a different take on each side. In **Downstroke**, OSC B adds the fifth. Turn it off for single-note riffs.

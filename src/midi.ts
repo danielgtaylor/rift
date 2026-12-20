@@ -1,3 +1,4 @@
+import { ArpClock } from './arp.ts'
 import {
   audible,
   clamp,
@@ -84,21 +85,36 @@ export function renderMidi(song: Song) {
       for (let repeat = 0; repeat < step.repeats; repeat++) {
         const on = Math.round(start + (repeat * duration) / step.repeats)
         const off = Math.min(end, on + Math.max(1, Math.round(length)))
-        notes.forEach((note, i) => {
+        const emit = (note: number, i: number, offset = 0, gate = length, accent = 1) => {
+          const attack = on + Math.round(offset)
+          const releaseAt = Math.min(off, attack + Math.max(1, Math.round(gate)))
+          if (attack >= releaseAt) return
           const id = channel * 128 + note
           const previous = releases.get(id)
-          if (previous && previous[0] > on) previous[0] = on
-          events.push([on, 0x90 + channel, note, velocity])
-          if (pitched) {
-            for (const [position, value] of step.aftertouch?.[i] ?? []) {
+          if (previous && previous[0] > attack) previous[0] = attack
+          events.push([attack, 0x90 + channel, note, Math.min(127, Math.round(velocity * accent))])
+          const curve = pitched && step.aftertouch?.[i]
+          if (curve) {
+            let prior: number | undefined
+            for (const [position, value] of curve) {
               const at = on + Math.round(length * position)
-              if (at < off) events.push([at, 0xa0 + channel, note, Math.round(clamp(value) * 127)])
+              if (at <= attack) prior = value
+              else if (at < releaseAt) events.push([at, 0xa0 + channel, note, Math.round(clamp(value) * 127)])
             }
+            if (prior !== undefined)
+              events.push([attack, 0xa0 + channel, note, Math.round(clamp(prior) * 127)])
           }
-          const release: Event = [off, 0x80 + channel, note, 0]
+          const release: Event = [releaseAt, 0x80 + channel, note, 0]
           events.push(release)
           releases.set(id, release)
-        })
+        }
+        if (pitched && part.arp.on) {
+          const clock = new ArpClock()
+          while (clock.next < length - 1e-6) {
+            const hit = clock.strike(part.arp, notes, ppq, column % 16, song.swing, length)
+            if (hit) emit(hit.note, hit.source, hit.at, hit.duration, hit.accent)
+          }
+        } else notes.forEach((note, i) => emit(note, i))
         if (pitched && step.bend) {
           for (let j = 1; j <= 32; j++) {
             const x = j / 32

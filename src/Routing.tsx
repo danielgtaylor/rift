@@ -2,7 +2,8 @@ import { useSyncExternalStore, type DragEvent, type MouseEvent } from 'react'
 import { Fingerprint, GripVertical, SlidersHorizontal } from 'lucide-react'
 import { currentPart, selectedTrack, edit, state as s, toast, notify } from './store.ts'
 import { destinations, lfoColors, effectSlots, vibratoSlot, pitchSlot, type ModSource } from './modulation.ts'
-import { clamp, celloWave, guitarWave, pianoWave, playsNotes } from './model.ts'
+import { clamp, waveControls, playsNotes } from './model.ts'
+import { noiseWave } from './basic.ts'
 import { audio } from './audio.ts'
 import type { CSSProperties } from 'react'
 const tint = (color: string) => ({ '--accent': color }) as CSSProperties
@@ -17,18 +18,23 @@ export const sources = (): (ModSource | undefined)[] => [
 ]
 export function available(index: number, slot: number) {
   if (slot === vibratoSlot) return index === 2
+  if (
+    slot < 10 &&
+    (slot % 5 === 2 || slot % 5 === 3) &&
+    currentPart().oscs[Math.floor(slot / 5)].wave === noiseWave
+  )
+    return false
   return !s.sampleSelected || slot >= pitchSlot
 }
 export function targetLabel(slot: number) {
-  if (slot === effectSlots[4] + 1 && track().rack.glitchMode !== 'Gate') return 'Glitch · Chaos'
-  const osc = Math.floor(slot / 5)
-  if (slot % 5 < 2 && currentPart().oscs[osc]?.wave === celloWave)
-    return (osc ? 'B' : 'A') + (slot % 5 ? ' · Bite' : ' · Tone')
-  if (slot % 5 < 2 && currentPart().oscs[osc]?.wave === pianoWave)
-    return (osc ? 'B' : 'A') + (slot % 5 ? ' · Felt' : ' · Tone')
-  if (slot % 5 < 2 && currentPart().oscs[osc]?.wave === guitarWave) {
-    return (osc ? 'B' : 'A') + (slot % 5 ? ' · Gain' : ' · Tone')
+  if (slot === effectSlots[4] + 1) {
+    const mode = track().rack.glitchMode
+    if (mode === 'Pump') return 'Pump · Recovery'
+    if (mode !== 'Gate' && mode !== 'Trance Gate') return 'Glitch · Chaos'
   }
+  const osc = Math.floor(slot / 5)
+  if (osc < 2 && slot % 5 < 2)
+    return (osc ? 'B · ' : 'A · ') + waveControls(currentPart().oscs[osc].wave)[slot % 5]
   return destinations[slot]
 }
 function effectFor(slot: number) {

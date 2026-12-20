@@ -1,5 +1,6 @@
 import { currentPressure, followPressure, keyPoint } from './pressure.ts'
 import { tilt } from './motion.ts'
+import { ArpControls } from './Arp.tsx'
 import { PunchPads } from './PunchPads.tsx'
 import { SamplePads } from './Panels.tsx'
 import { useRef, useEffect, type ReactNode } from 'react'
@@ -93,7 +94,10 @@ export function OctaveControls() {
       <button aria-label="Octave down" onClick={() => changeOctave(-1)} title="Octave down [">
         <Minus />
       </button>
-      <b>Oct {keyOctave()}</b>
+      <b>
+        <span>Oct </span>
+        {keyOctave()}
+      </b>
       <button aria-label="Octave up" onClick={() => changeOctave(1)} title="Octave up ]">
         <Plus />
       </button>
@@ -188,6 +192,7 @@ export function Keyboard({ octaves = touch ? 2 : 3, controls }: { octaves?: numb
           ? voices.some((v) => v.stage < 3 && v.note === i + offset)
           : audio.visual.heads.some((h) => h.track === track && h.note === i + offset)
         keys[i].classList.toggle('sounding', sounding)
+        keys[i].classList.toggle('latched', audio.visual.held[track]?.includes(i + offset) ?? false)
       }
     }
     tick()
@@ -265,6 +270,7 @@ export function Keyboard({ octaves = touch ? 2 : 3, controls }: { octaves?: numb
         {!controls && (
           <div className="octave">
             <InstrumentPicker />
+            <ArpControls key={track} />
             <WriteMode />
             <div>
               <OctaveControls />
@@ -276,7 +282,7 @@ export function Keyboard({ octaves = touch ? 2 : 3, controls }: { octaves?: numb
         {touch && !pitched ? (
           <SamplePads playable />
         ) : (
-          <div className="keys" ref={piano}>
+          <div className="keys" data-arp={instrument.arp.on || undefined} ref={piano}>
             {keys}
           </div>
         )}

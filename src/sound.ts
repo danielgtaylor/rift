@@ -1,4 +1,5 @@
 import { tone } from './tones.ts'
+import { basicWave, isBasic, sineWave } from './basic.ts'
 import { drum } from './drums.ts'
 import { celloWave, clamp, guitarWave, pianoWave, shapes } from './model.ts'
 import { frameCount as count, padSize } from './wavetable.ts'
@@ -121,7 +122,7 @@ function frame(type: number, x: number, z: number) {
   }
 }
 const size = 1024
-const waves = shapes.map((_, type) => {
+const waves = shapes.slice(0, sineWave).map((_, type) => {
   const data = new Float32Array((count + 1) * size)
   for (let j = 0; j <= count; j++)
     for (let i = 0; i < size; i++) {
@@ -132,6 +133,7 @@ const waves = shapes.map((_, type) => {
 })
 const sine = Float32Array.from({ length: size }, (_, i) => sin((tau * i) / size))
 export function wave(type: number, x: number, z: number, warp: number, table?: Float32Array) {
+  if (isBasic(type)) return basicWave(type, x, z, warp)
   x -= Math.floor(x)
   const a = (x * size) | 0
   if (type !== guitarWave) x += warp * 0.19 * sine[(a * 2) & 1023]

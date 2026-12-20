@@ -310,6 +310,8 @@ export async function load(name: string | number | Draft | null) {
   }
   if (!saved) return toast('Could not open this project')
   endPass()
+  for (const id of s.keys.keys()) noteOff(id)
+  if (audio.ready) audio.send('unlatch')
   if (s.dirty) rememberDraft()
   mark()
   s.writer = null
@@ -784,6 +786,7 @@ export function setSample(slot: number, sample: number, name?: string) {
     const t = s.song.tracks[slot]
     s.song.tracks[slot] = {
       ...makeTrack(sample),
+      arp: t.arp,
       rack: t.rack,
       aftertouch: t.aftertouch,
       chromatic: t.chromatic,
@@ -890,6 +893,7 @@ export function selectTrack(track: number) {
   if (track !== selectedTrack()) {
     s.writer = null
     for (const id of s.keys.keys()) noteOff(id)
+    if (audio.ready) audio.send('unlatch')
   }
   s.sampleSelected = track >= synthCount
   if (s.sampleSelected) s.slot = track

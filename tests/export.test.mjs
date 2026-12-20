@@ -176,3 +176,29 @@ test('a custom recording on a dry track is isolated and exported at the right st
   assert.equal(data.readIntLE(offset + 3, 3), -2097152)
   assert.ok(!data.subarray(44 + 500 * 6).some(Boolean))
 })
+
+test('MIDI expands held arps with triplets, accents, rests and the original pressure timeline', () => {
+  const song = preset()
+  Object.assign(song, { chain: false, bpm: 120, swing: 0 })
+  const rows = (song.patterns[0] = emptyPattern())
+  const arp = song.tracks[0].arp
+  Object.assign(arp, { on: true, rate: 2, gate: 0.5 })
+  arp.rhythm[1] = 0
+  arp.rhythm[2] = 2
+  rows[0][0] = { ...makeStep(60, 0.5), notes: [60, 67], gate: 4, aftertouch: [null, [[0.5, 1]]] }
+  rows[0][4] = { ...makeStep(62), gate: 1 }
+  const lead = readMidi(exportFile(song, [], 48000, 'midi').bytes)[1]
+  assert.deepEqual(
+    lead.filter((e) => e[1] === 144),
+    [
+      [0, 144, 60, 64],
+      [640, 144, 67, 86],
+      [960, 144, 62, 109],
+    ],
+  )
+  assert.ok(lead.some(([tick, status, n, v]) => tick === 640 && status === 160 && n === 67 && v === 127))
+  assert.deepEqual(
+    lead.filter((e) => e[1] === 128).map((e) => e[0]),
+    [160, 800, 1120],
+  )
+})

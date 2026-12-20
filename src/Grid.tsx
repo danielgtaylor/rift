@@ -412,7 +412,9 @@ function WriteHeader({ phone }: { phone: boolean }) {
                     : 'Empty'}
               </span>
               <div className="spacer" />
-              <span className="write-hint">Play a key or chord to write</span>
+              <span className="write-hint">
+                {s.song.tracks[track].arp.on ? 'Play a chord, then tap Hold' : 'Play a key or chord to write'}
+              </span>
               <div className="spacer" />
               <button className="write-action" onClick={() => writerAction('back')} title="Previous step (←)">
                 <ArrowLeft /> Back

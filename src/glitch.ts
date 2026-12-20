@@ -15,10 +15,12 @@ function hash(n: number) {
   return (x ^ (x >>> 16)) >>> 0
 }
 
+export const tranceSteps = [1, 0.7, 0, 1, 0, 0.85, 1, 0, 1, 0, 0.65, 1, 0, 1, 0.6, 0]
+
 export class Glitch {
   left = 0
   right = 0
-  cut: Cut | 'Gate' | '' = ''
+  cut: Cut | 'Gate' | 'Pump' | 'Trance Gate' | '' = ''
   private rate: number
   private l: Float32Array
   private r: Float32Array
@@ -39,7 +41,7 @@ export class Glitch {
   }
 
   get step() {
-    return this.last & 7
+    return this.last & (this.mode === 'Trance Gate' ? 15 : 7)
   }
 
   reset() {
@@ -49,7 +51,15 @@ export class Glitch {
     this.gate = 1
   }
 
-  process(l: number, r: number, beat: number, bpm: number, fx: Effect, mode: GlitchMode) {
+  process(
+    l: number,
+    r: number,
+    beat: number,
+    bpm: number,
+    fx: Effect,
+    mode: GlitchMode,
+    pattern = tranceSteps,
+  ) {
     const speed = 2 ** (fx.a - 3)
     const clock = beat * speed
     const index = Math.floor(clock)
@@ -59,9 +69,17 @@ export class Glitch {
       this.reset()
       this.mode = mode
     }
-    if (mode === 'Gate') {
-      this.cut = 'Gate'
-      this.gate += ((phase < amount ? 1 : 0) - this.gate) * 0.04
+    if (mode === 'Gate' || mode === 'Trance Gate' || mode === 'Pump') {
+      this.cut = mode
+      this.last = index
+      let target = phase < amount ? 1 : 0
+      if (mode === 'Trance Gate') target *= pattern[index & 15]
+      if (mode === 'Pump') {
+        // An imaginary kick ducks the downbeat. Recovery follows tempo.
+        const recovery = Math.min(1, phase / (0.12 + 0.88 * amount))
+        target = recovery * recovery * (3 - 2 * recovery)
+      }
+      this.gate += (target - this.gate) * 0.04
       const gain = 1 - fx.mix * (1 - this.gate)
       this.left = l * gain
       this.right = r * gain

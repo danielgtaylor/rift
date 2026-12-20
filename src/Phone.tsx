@@ -3,6 +3,7 @@ import { state as s, activePattern, notify, finishWriting, undo, canUndo } from 
 import { colors, patterns } from './model.ts'
 import { Grid } from './Grid.tsx'
 import { Source, Modulators, Effects, SampleTrim } from './Panels.tsx'
+import { ArpControls } from './Arp.tsx'
 import { Keyboard, WriteMode, InstrumentPicker, OctaveControls } from './Keyboard.tsx'
 
 export function switchPage(page: typeof s.page) {
@@ -70,6 +71,7 @@ export function PhoneStudio({ wide }: { wide: boolean }) {
           controls={
             <div className="phone-strip">
               <InstrumentPicker />
+              <ArpControls key={s.sampleSelected ? s.slot : s.part} />
               {s.writer ? <WriteMode /> : <PatternMonitor />}
               {full && s.writer && (
                 <button className="wide-done" onClick={finishWriting}>

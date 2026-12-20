@@ -1,7 +1,7 @@
 {
   "name": "rift-instrument",
   "productName": "Rift",
-  "version": "1.8.2",
+  "version": "1.9.0",
   "private": true,
   "license": "MIT",
   "repository": "github:danielgtaylor/rift",

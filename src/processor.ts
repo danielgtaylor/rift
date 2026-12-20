@@ -93,6 +93,9 @@ export function registerInstrument() {
           case 'metro':
             e.metro = m.on
             break
+          case 'unlatch':
+            e.unlatch()
+            break
           case 'panic':
             e.silence()
             e.tilt = e.bend = 0
@@ -141,6 +144,8 @@ export function registerInstrument() {
         }))
         this.port.postMessage({
           display: true,
+          arpSteps: e.arpSteps,
+          held: e.song.tracks.map((t, i) => t.arp.latch ? e.latched(i) : undefined),
           punch: e.punches.current,
           glitches: e.racks.map((rack) => ({
             cut: rack?.glitch?.cut ?? '',

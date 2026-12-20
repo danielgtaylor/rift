@@ -27,6 +27,8 @@ export function sampleData(id: number) {
   return (samples[id] ??= makeSample(id, rate))
 }
 const silent = () => ({
+  arpSteps: [] as number[],
+  held: [] as (number[] | undefined)[],
   glitches: [] as { cut: string; step: number }[],
   pressure: [] as number[],
   values: [] as Float32Array[],
@@ -39,7 +41,9 @@ class Audio {
   private visualListeners = new Set<() => void>()
   subscribeVisual = (listener: () => void) => {
     this.visualListeners.add(listener)
-    return () => this.visualListeners.delete(listener)
+    return () => {
+      this.visualListeners.delete(listener)
+    }
   }
   context?: AudioContext
   analyser?: AnalyserNode

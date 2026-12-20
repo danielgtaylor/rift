@@ -1,4 +1,5 @@
 import { padWave } from './wavetable.ts'
+import { sineWave, sawWave, pulseWave, jpWave } from './basic.ts'
 import type { Osc, Patch } from './model.ts'
 import { lfo, type Lfo } from './modulation.ts'
 
@@ -31,6 +32,12 @@ function patch(
     filter: { on: true, cutoff, resonance, env, drive, type },
     lfos: [mod1, mod2],
   }
+}
+export function initSound() {
+  const a = osc(sineWave, 0)
+  const p = patch('Init', a, { ...a, on: false }, [0.005, 0.2, 1, 0.1], [18000, 0, 0, 0, 0], lfo())
+  p.filter.on = false
+  return p
 }
 // A patch contains only its two sources, filter, envelope and modulation.
 // Loading an instrument never replaces a pattern, the other part or the mixer.
@@ -675,6 +682,48 @@ const bank = [
       steps: [-0.6, 0.19, 0.82, -0.43, 0.31, -0.58, 0.78, 0.26],
       smooth: 0.31,
     },
+  ),
+  patch(
+    'Skyline',
+    osc(jpWave, 0.79, 0.83, 0, 0.92, 7, 0.46),
+    osc(sawWave, 0, 0, -12, 0.36, 3, 0.083),
+    [0.004, 0.19, 0.58, 0.21],
+    [1760, 0.28, 0.56, 0.21, 5],
+    lfo(0, 0.22, 0, 1),
+    lfo(10, 0.16, 1),
+  ),
+  {
+    ...patch(
+      'Slip Drive',
+      osc(sawWave, 0, 0, 0, 0.92),
+      osc(pulseWave, 0.59, 0, 0, 0.48),
+      [0.002, 0.095, 0.44, 0.042],
+      [410, 0.31, 0.6, 0.38, 7],
+      lfo(5, 0.27, 1, 1),
+    ),
+    mode: 'Mono' as const,
+    glide: 0.024,
+  },
+  {
+    ...patch(
+      'Lemon Drop',
+      osc(sawWave, 0, 0, 0, 0.78),
+      null,
+      [0.001, 0.16, 0.18, 0.07],
+      [570, 0.82, 0.94, 0.34, 6],
+      lfo(10, 0.28, 1, 1),
+    ),
+    mode: 'Legato' as const,
+    glide: 0.115,
+  },
+  patch(
+    'Afterglow',
+    osc(jpWave, 0.86, 0.94, 0, 0.75, 7, 0.3),
+    osc(jpWave, 0.68, 0.74, 12, 0.41, 7, 0.35),
+    [0.14, 0.62, 0.82, 0.55],
+    [1520, 0.2, 0.41, 0.13, 5],
+    lfo(10, 0.25, 0, 1),
+    lfo(2, 0.08, 1),
   ),
 ]
 export const patchNames = bank.map((p) => p.name)

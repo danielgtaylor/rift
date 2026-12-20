@@ -103,6 +103,12 @@ export function lfoValue(l: Lfo, cycle: number) {
 export class Expression {
   curve?: PressureCurve | null
   private next = 0
+  // Generated notes follow the parent gesture from its original start.
+  offset = 0
+  span = 0
+  fraction(frame: number, gate: number) {
+    return (this.offset + frame) / Math.max(1, this.span || gate)
+  }
   constructor(curve?: PressureCurve | null) {
     this.curve = curve
   }
@@ -115,13 +121,15 @@ export class Expression {
     // Advance once per recorded point, then smooth just like live pressure.
     if (frame >= gate) this.target = 0
     else if (this.curve) {
-      while (this.next < this.curve.length && this.curve[this.next][0] * gate <= frame)
+      const position = this.fraction(frame, gate)
+      while (this.next < this.curve.length && this.curve[this.next][0] <= position)
         this.target = this.curve[this.next++][1]
     }
     const seconds = 16 / rate
     const age = frame / rate
     const delta = this.target - this.pressure
-    this.pressure = Math.abs(delta) < 0.00001 ? this.target : this.pressure + delta * Math.min(1, seconds * 145)
+    this.pressure =
+      Math.abs(delta) < 0.00001 ? this.target : this.pressure + delta * Math.min(1, seconds * 145)
     this.gain = 1
     this.pitch = this.pan = 0
     if (!source.on || !this.pressure) return

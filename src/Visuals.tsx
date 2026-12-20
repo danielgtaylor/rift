@@ -1,11 +1,16 @@
 import { lfoValue, lfoShapes, lfoColors } from './modulation.ts'
 import { instrument, patchNames } from './patches.ts'
+import { basicPosition, basicShapes, isBasic, morphWave, noiseWave, pulseWave, sineWave } from './basic.ts'
 import { RouteButton } from './Routing.tsx'
 import { useEffect, useRef, useState, type PointerEvent as PE } from 'react'
 import { Maximize2, Minimize2, Layers, Activity, ChevronLeft, ChevronRight } from 'lucide-react'
 import { audio, rate, sampleData } from './audio.ts'
 import {
   clamp,
+  initPart,
+  jpWave,
+  voiceModes,
+  seconds,
   shapes,
   synthCount,
   filterTypes,
@@ -18,7 +23,7 @@ import {
 import { wave } from './sound.ts'
 import { padTable, padWave } from './wavetable.ts'
 import { state as s, currentPart, mark, gesture, changed, edit, notify } from './store.ts'
-import { drag, MenuSelect } from './controls.tsx'
+import { drag, MenuSelect, Slider } from './controls.tsx'
 
 function useCanvas(draw: (c: CanvasRenderingContext2D, w: number, h: number, time: number) => void) {
   const ref = useRef<HTMLCanvasElement>(null),
@@ -94,16 +99,55 @@ export function Scope() {
   return <canvas ref={ref} className="scope" title="Live output · Peak level" />
 }
 
+const morphLabels = basicShapes.slice(0, 4)
+const noiseLabels = ['White', 'Pink']
+function waveScale(id: number, w: number, h: number) {
+  if (h <= 94 || w <= 282 || (id !== noiseWave && id !== morphWave)) return
+  // Leave room for the view controls at the bottom right on phones.
+  const labels = id === noiseWave ? noiseLabels : morphLabels
+  return { start: 26, width: Math.min(w - 134, id === noiseWave ? 128 : 264), labels }
+}
+function guide(
+  c: CanvasRenderingContext2D,
+  h: number,
+  scale: NonNullable<ReturnType<typeof waveScale>>,
+  z: number,
+) {
+  const { start, width, labels } = scale
+  c.font = '600 10px Inter, sans-serif'
+  c.textAlign = 'center'
+  c.lineWidth = 2
+  c.strokeStyle = '#374553'
+  c.beginPath()
+  c.moveTo(start, h - 8)
+  c.lineTo(start + width, h - 8)
+  c.stroke()
+  for (let i = 0; i < labels.length; i++) {
+    const x = start + (width * i) / (labels.length - 1)
+    c.fillStyle = i === Math.round(z * (labels.length - 1)) ? '#72ffe2' : '#a0acbb'
+    c.fillText(labels[i], x, h - 15)
+    c.fillRect(x - 1, h - 10, 2, 4)
+  }
+  c.fillStyle = '#67ffdc'
+  c.beginPath()
+  c.arc(start + width * z, h - 8, 3, 0, Math.PI * 2)
+  c.fill()
+}
+
 function surface(c: CanvasRenderingContext2D, w: number, h: number, osc: Osc, flat: boolean, t: number) {
   const pad = osc.wave - padWave
   const source = pad >= 0 ? s.song.tracks[synthCount + pad] : undefined
   const table = source && padTable(pad, source, sampleData(source.sample), rate)
-  const top = 28,
-    height = h - top,
-    live = s.playing || s.keys.size ? audio.visual.parts[s.part] : undefined,
+  const noise = osc.wave === noiseWave
+  const ruler = waveScale(osc.wave, w, h)
+  const top = h > 158 && isBasic(osc.wave) ? 42 : 28,
+    height = h - top - (ruler ? 22 : 0),
+    live =
+      s.playing || s.keys.size || audio.visual.held[s.part]?.length ? audio.visual.parts[s.part] : undefined,
     z = live?.positions[s.osc] ?? osc.position,
     warp = live?.warp[s.osc] ?? osc.warp
-  const rows = flat ? 1 : 38
+  const jp = osc.wave === jpWave
+  const rows = noise ? 9 : jp ? 6 : 38
   const phase = s.playing || s.keys.size ? Math.sin(t * 3) * energy * 0.025 : 0
   const scale = Math.min(2, w / 490)
   const path = (d: number, selected = false) => {
@@ -118,15 +162,16 @@ function surface(c: CanvasRenderingContext2D, w: number, h: number, osc: Osc, fl
     let firstY = 0
     for (let k = 0; k <= n; k++) {
       const x = k / n
-      const signal =
-        trace && live
+      const signal = jp
+        ? jpSaw(x, d, selected, z, live?.phases, s.osc, osc.detune)
+        : trace && live
           ? clamp(
               trace[(live.ampHead + Math.floor(x * (trace.length - 1))) % trace.length] * 1.33,
               -1.14,
               1.14,
             )
           : wave(osc.wave, x + phase, d, warp, table)
-      const y = center - signal * amp
+      const y = center - (noise ? clamp(signal * 0.76, -1, 1) : signal) * amp
       if (k === 0) firstY = y
       p.lineTo(start + width * x, y)
     }
@@ -167,7 +212,44 @@ function surface(c: CanvasRenderingContext2D, w: number, h: number, osc: Osc, fl
   c.arc(start, firstY, 3.3 * scale, 0, Math.PI * 2)
   c.fillStyle = '#e0fff9'
   c.fill()
+  c.shadowBlur = 0
+  if (ruler) guide(c, h, ruler, z)
   c.restore()
+}
+
+// Stacked mode shows each oscillator at its current phase. The bright
+// trace is their sum, aligned to the center saw so the beating is visible.
+function jpSaw(
+  x: number,
+  row: number,
+  sum: boolean,
+  mix: number,
+  phases: Float64Array | undefined,
+  osc: number,
+  detune: number,
+) {
+  const base = osc * 8
+  const voice = Math.round(row * 6)
+  let y = 0
+  for (let i = sum ? 0 : voice; i <= (sum ? 6 : voice); i++) {
+    const offset = phases ? phases[base + i] - phases[base + 3] : (i - 3) * detune * 0.29
+    const u = x + offset
+    y += (1 - 2 * (u - Math.floor(u))) * (i === 3 ? 1 : mix)
+  }
+  return sum ? y / Math.sqrt(1 + 6 * mix * mix) : y
+}
+
+function waveHint(id: number) {
+  if (id === jpWave) return 'Drag up to mix in six detuned saws · Sideways for stereo width'
+  if (id >= padWave) return 'Drag up to scan the linked sample · Sideways for warp'
+  if (id === guitarWave) return 'Drag up for tone · Sideways for amp gain · Play softly to palm mute'
+  if (id === celloWave) return 'Drag up for tone · Sideways for the bite of the bow'
+  if (id === pianoWave) return 'Drag up for tone · Sideways for felt damping'
+  if (id === noiseWave) return 'Drag up from white to pink noise · Drag right to hold each sample longer'
+  if (id === morphWave) return 'Drag up through sine, triangle, saw and square · Sideways for warp'
+  if (id === pulseWave) return 'Drag up for a wider pulse · Sideways for warp'
+  if (isBasic(id)) return 'Drag up to shift phase · Sideways for warp'
+  return 'Drag up for wavetable position · Sideways for warp'
 }
 
 export function Table() {
@@ -177,25 +259,39 @@ export function Table() {
   const [flat, setFlat] = useState(false)
   const ref = useCanvas((c, w, h, t) => surface(c, w, h, osc, flat, t))
   function start(e: PE) {
+    if (e.button !== 0) return
     const { position, warp } = osc
     const begin = gesture()
-    const { clientWidth: w, clientHeight: h } = e.currentTarget
-    drag(e, (x, y) => {
-      const scan = clamp(position - y / h)
-      const bend = clamp(warp + x / w)
+    const { left, bottom, width: w, height: h } = e.currentTarget.getBoundingClientRect()
+    const set = (scan: number, bend: number) => {
       if (scan === osc.position && bend === osc.warp) return
       begin()
       osc.position = scan
       osc.warp = bend
       changed()
-    })
+    }
+    const ruler = waveScale(osc.wave, w, h)
+    if (ruler && bottom - e.clientY <= 30 && e.clientX - left <= ruler.start + ruler.width + 24) {
+      // Tap a name for an exact shape or scrub between names without changing Warp.
+      const divisions = ruler.labels.length - 1
+      const at = (x: number) => clamp((x - left - ruler.start) / ruler.width)
+      const start = at(e.clientX)
+      const snap = Math.round(start * divisions) / divisions
+      set(Math.abs(start - snap) * ruler.width < 21 ? snap : start, warp)
+      drag(e, (x) => {
+        if (Math.abs(x) > 3) set(at(e.clientX + x), warp)
+      })
+      return
+    }
+    drag(e, (x, y) => set(clamp(position - y / h), clamp(warp + x / w)))
   }
   const partName = s.part ? 'Bass' : 'Lead'
   const patchIndex = patchNames.indexOf(patch.name)
   const selectPatch = (i: number) => {
     if (i === patchNames.length) return
     edit(() => {
-      s.song.parts[s.part] = instrument(i)
+      if (i === -1) initPart(s.song, s.part)
+      else s.song.parts[s.part] = instrument(i)
       s.osc = 0
     })
     if (!s.playing)
@@ -213,39 +309,54 @@ export function Table() {
     )
   return (
     <div className={'graph surface ' + (s.focus ? 'focus' : '')}>
-      <canvas
-        ref={ref}
-        title={
-          pad >= 0
-            ? 'Drag up to scan the linked sample · Sideways for warp'
-            : osc.wave === guitarWave
-              ? 'Drag up for tone · Sideways for amp gain · Play softly to palm mute'
-              : osc.wave === celloWave
-                ? 'Drag up for tone · Sideways for the bite of the bow'
-                : osc.wave === pianoWave
-                  ? 'Drag up for tone · Sideways for felt damping'
-                  : 'Drag up for wavetable position · Sideways for warp'
-        }
-        onPointerDown={start}
-      />
+      <canvas ref={ref} title={waveHint(osc.wave)} onPointerDown={start} />
       <div className="overlay">
         <MenuSelect
           label="Wavetable"
           caption={pad >= 0 ? 'Pad ' + (pad + 1) : 'Wave'}
           group={
-            <optgroup label="Sample pads">
-              {s.song.tracks.slice(synthCount).map((t, i) => (
-                <option key={i} value={padWave + i}>
-                  Pad {i + 1} · {t.name}
-                </option>
-              ))}
-            </optgroup>
+            <>
+              <optgroup label="Basic Shapes">
+                {basicShapes.map((name, i) => (
+                  <option key={name} value={sineWave + i}>
+                    {name}
+                  </option>
+                ))}
+              </optgroup>
+              <option value={jpWave}>JP Super Saw</option>
+              <optgroup label="Sample pads">
+                {s.song.tracks.slice(synthCount).map((t, i) => (
+                  <option key={i} value={padWave + i}>
+                    Pad {i + 1} · {t.name}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Wavetables & instruments">
+                {shapes.slice(0, sineWave).map((name, i) => (
+                  <option key={name} value={i}>
+                    {name}
+                  </option>
+                ))}
+              </optgroup>
+            </>
           }
-          list={shapes}
+          list={[]}
           index={osc.wave}
-          select={(i) => edit(() => (osc.wave = i))}
+          select={(i) =>
+            edit(() => {
+              osc.wave = i
+              if (i === jpWave) {
+                osc.position = 0.72
+                osc.warp = 0.72
+                osc.detune = 0.43
+              } else if (isBasic(i)) {
+                osc.position = basicPosition(i)
+                osc.warp = 0
+              }
+            })
+          }
         >
-          {pad >= 0 && s.song.tracks[synthCount + pad].name}
+          {pad >= 0 ? s.song.tracks[synthCount + pad].name : shapes[osc.wave]}
         </MenuSelect>
         <div className="spacer" />
         <div className="instrument">
@@ -255,10 +366,24 @@ export function Table() {
           <MenuSelect
             label={partName + ' sound'}
             caption={partName + ' sound'}
-            list={patchIndex >= 0 ? patchNames : [...patchNames, patch.name]}
+            group={
+              <>
+                <optgroup label="Reset synth and effects">
+                  <option value={-1}>Init</option>
+                </optgroup>
+                {patchIndex < 0 && (
+                  <option hidden disabled value={patchNames.length}>
+                    Current sound
+                  </option>
+                )}
+              </>
+            }
+            list={patchNames}
             index={patchIndex >= 0 ? patchIndex : patchNames.length}
             select={selectPatch}
-          />
+          >
+            {patch.name}
+          </MenuSelect>
           <button onClick={() => cycle(1)} title={'Next ' + partName + ' sound'}>
             <ChevronRight />
           </button>
@@ -278,6 +403,35 @@ export function Table() {
         </button>
       </div>
     </div>
+  )
+}
+
+function VoiceMode() {
+  const p = currentPart()
+  const mode = p.mode ?? 'Poly'
+  return (
+    <>
+      <MenuSelect
+        label="Voice mode"
+        list={[...voiceModes]}
+        index={voiceModes.indexOf(mode)}
+        select={(i) =>
+          edit(() => {
+            p.mode = voiceModes[i]
+            p.glide ??= 0.09
+          })
+        }
+      />
+      {mode === 'Poly' ? (
+        <span>Drag the handles</span>
+      ) : (
+        <label className="voice-glide">
+          Glide
+          <Slider label="Glide" value={p.glide ?? 0} set={(v) => (p.glide = v)} reset={0.09} />
+          {seconds(p.glide ?? 0)}
+        </label>
+      )}
+    </>
   )
 }
 
@@ -325,8 +479,10 @@ export function ModGraph() {
       for (let i = 0; i <= w; i++) {
         const d = (i - cut) / w
         const res = f.resonance * 0.44 * Math.exp(-((d / 0.058) ** 2))
-        const v = 1 / (1 + Math.exp((d - 0.053) * (f.type === 1 ? 39 : 24)))
-        const value = [v, v, 1 - v, Math.exp(-((d / 0.135) ** 2)), 1 - Math.exp(-((d / 0.105) ** 2))][f.type]
+        const v =
+          1 / (1 + Math.exp((d - 0.053) * (f.type === 1 || f.type >= 5 ? (f.type === 6 ? 31 : 39) : 24)))
+        const value =
+          [v, v, 1 - v, Math.exp(-((d / 0.135) ** 2)), 1 - Math.exp(-((d / 0.105) ** 2))][f.type] ?? v
         const y = bottom - height * (value * 0.64 + res)
         coords.push([i, y])
       }
@@ -477,7 +633,16 @@ export function ModGraph() {
       if (!tab) {
         f.cutoff = 30 * 600 ** nx
         f.resonance = clamp(
-          (ny - (f.type === 2 ? 0.14 : f.type === 4 ? 0 : f.type === 1 ? 0.568 : f.type === 3 ? 0.64 : 0.5)) /
+          (ny -
+            (f.type === 2
+              ? 0.14
+              : f.type === 4
+                ? 0
+                : f.type === 1 || f.type >= 5
+                  ? 0.568
+                  : f.type === 3
+                    ? 0.64
+                    : 0.5)) /
             0.44,
         )
       }
@@ -518,7 +683,7 @@ export function ModGraph() {
             select={(i) => edit(() => (f.type = i))}
           />
         ) : tab === 1 ? (
-          <span>Envelope · Drag the handles</span>
+          <VoiceMode />
         ) : (
           <>
             <MenuSelect
