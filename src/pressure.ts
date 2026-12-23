@@ -1,3 +1,4 @@
+import { trackpadForce } from '../vmkit/web/controls.ts'
 import { clamp } from './model.ts'
 import { storageName } from './storage.ts'
 
@@ -47,8 +48,9 @@ export function pointerReading(e: Pick<PointerEvent, 'pressure' | 'pointerType'>
 }
 
 export function trackpadReading(force: number, click = 1, deepClick = 2) {
-  if (!(force >= click && deepClick > click)) return
-  return reading('Force Touch', (force - click) / (deepClick - click))
+  if (force < click) return
+  const level = trackpadForce(force, click, deepClick)
+  if (level !== undefined) return reading('Force Touch', level)
 }
 
 interface Contact {

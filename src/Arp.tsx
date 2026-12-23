@@ -224,7 +224,6 @@ export function ArpControls() {
               />
             </div>
             <div>
-              Gate{' '}
               <Slider
                 label="Arp gate"
                 min={0.05}
@@ -233,7 +232,6 @@ export function ArpControls() {
                 set={(n) => (arp.gate = n)}
                 reset={0.6}
               />
-              <b>{pct(arp.gate)}</b>
             </div>
             <Rhythm values={arp.rhythm} paint={(i, v) => (arp.rhythm[i] = v)} />
             <small>

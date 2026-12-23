@@ -1,3 +1,4 @@
+import { saveFile as deliver, dataURL } from '../vmkit/web/files.ts'
 import { touch } from './layout.ts'
 import { isClip } from './drums.ts'
 import type { Synth } from './synth.ts'
@@ -13,7 +14,7 @@ const inline = document.getElementById('render-worker')?.textContent
 const engineUrl = inline ? URL.createObjectURL(new Blob([inline], { type: 'text/javascript' })) : renderUrl
 
 interface ShareBridge {
-  postMessage(data: { name: string; data: string }): Promise<void>
+  postMessage(data: { name: string; data: string }): Promise<boolean>
 }
 export const nativeShare = (
   window as Window & {
@@ -205,22 +206,6 @@ class Audio {
 export const audio = new Audio()
 
 export function saveFile(file: Blob, name: string) {
-  return new Promise<void>((resolve, reject) => {
-    if (nativeShare) {
-      const reader = new FileReader()
-      reader.onerror = () => reject(reader.error)
-      reader.onload = () => {
-        const data = String(reader.result).split(',')[1]
-        nativeShare.postMessage({ name, data }).then(resolve, reject)
-      }
-      reader.readAsDataURL(file)
-      return
-    }
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(file)
-    a.download = name
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href), 10000)
-    resolve()
-  })
+  return deliver(file, name, nativeShare && (async (blob, name) =>
+    nativeShare.postMessage({ name, data: (await dataURL(blob)).split(',')[1] })))
 }

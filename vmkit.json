@@ -1,0 +1,13 @@
+{
+  "files": [
+    "slider.css",
+    "theme.css",
+    "tools/offline.mjs",
+    "tools/standalone.mjs",
+    "tools/worker.js",
+    "web/controls.ts",
+    "web/files.ts",
+    "web/offline.ts",
+    "web/slider.ts"
+  ]
+}

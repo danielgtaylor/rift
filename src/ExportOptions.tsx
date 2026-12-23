@@ -23,8 +23,8 @@ export function ExportOptions({ onClose }: { onClose: () => void }) {
       await audio.export(song, kind)
       if (s.dialog === 'export') onClose()
       if (!nativeShare) toast('Download started', 'Downloading')
-    } catch {
-      toast('Could not export. Try again.')
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === 'AbortError')) toast('Could not export. Try again.')
     } finally {
       s.exporting = null
       notify()

@@ -402,24 +402,17 @@ function SampleControls() {
             </button>
           ))}
         </div>
-        <label>
-          Volume
-          <Slider label="Sample volume" value={t.volume} set={(n) => (t.volume = n)} reset={0.76} />
-          <b>{pct(t.volume)}</b>
-        </label>
-        <label>
-          Tune{' '}
-          <Slider
-            label="Sample tune"
-            value={t.tune}
-            min={-24}
-            max={24}
-            step={1}
-            set={(n) => (t.tune = n)}
-            reset={0}
-          />
-          <b>{signed(t.tune)} st</b>
-        </label>
+        <Slider label="Sample volume" caption="Volume" value={t.volume} set={(n) => (t.volume = n)} reset={0.76} />
+        <Slider
+          label="Sample tune" caption="Tune"
+            format={n => signed(n) + ' st'} scale={1} unit="st"
+          value={t.tune}
+          min={-24}
+          max={24}
+          step={1}
+          set={(n) => (t.tune = n)}
+          reset={0}
+        />
         <button
           aria-pressed={t.reverse}
           className={t.reverse ? 'active' : ''}
@@ -831,9 +824,9 @@ function EffectMix({ index, base, set }: { index: number; base: number; set: (n:
   return (
     <>
       <div className="mix-meter">
-        <Slider slot={slot} label={fxNames[index] + ' mix'} value={base} set={set} reset={0.25} />
+        <Slider slot={slot} label={fxNames[index] + ' mix'} caption="Mix" value={base} set={set} reset={0.25} />
         {liveColor && (
-          <span className="mix-motion" aria-hidden="true" style={{ color: liveColor }}>
+          <span className="mix-motion" role="meter" aria-label="Live mix" aria-valuenow={Math.round(value * 100)} style={{ color: liveColor }}>
             <i
               style={{ left: Math.min(base, value) * 100 + '%', width: Math.abs(value - base) * 100 + '%' }}
             />
@@ -841,9 +834,6 @@ function EffectMix({ index, base, set }: { index: number; base: number; set: (n:
           </span>
         )}
       </div>
-      <b style={{ color: liveColor }} title={'Base mix ' + pct(base)}>
-        {pct(value)}
-      </b>
     </>
   )
 }

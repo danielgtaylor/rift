@@ -38,6 +38,9 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm test
+          # The pinned preview predates the manifest fix. Use its start URL
+          # as the app ID before the build computes its offline cache key.
+          sed -i '/"id":/d' tablet/manifest.webmanifest
           VITE_RIFT_PREVIEW=1 npm run build:web
           mv dist-web ../dist-web/preview
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

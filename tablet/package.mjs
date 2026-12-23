@@ -1,3 +1,5 @@
+import { writeWorker } from '../vmkit/tools/offline.mjs'
+import { singleEntry, scriptText } from '../vmkit/tools/standalone.mjs'
 import { build } from 'vite'
 import { createHash } from 'node:crypto'
 import { readFileSync as read, writeFileSync as write, cpSync, mkdirSync } from 'node:fs'
@@ -23,13 +25,12 @@ function get(name) {
   if (!asset) throw Error('Missing asset ' + name)
   return asset.type === 'chunk' ? asset.code : String(asset.source)
 }
-const main = output.find((a) => a.type === 'chunk' && a.isEntry).code
-const css = output.find((a) => a.fileName.endsWith('.css')).source
+const { js: main, css } = singleEntry(output)
 const licenses = output.find((a) => a.fileName === 'licenses.txt').source
 const hash = (text) => createHash('sha256').update(text).digest('base64')
 function document(installable) {
-  const script = main.replaceAll(/<\/script/gi, '<\\/script')
-  return `<!doctype html><html lang="en"><head>
+  const script = scriptText(main)
+  return `<!doctype html><html lang="en" data-vm="rift"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#161921">
@@ -43,8 +44,8 @@ ${installable ? `<link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/svg+xml" sizes="any" href="./rift.svg">` : ''}
 <style>${css}</style></head>
 <body><div id="root"></div>
-${installable ? '' : '<script type="text/plain" id="licenses">' + licenses.replaceAll(/<\/script/gi, '<\\/script') + '</script>'}
-<script type="text/plain" id="render-worker">${get('render-worker').replaceAll(/<\/script/gi, '<\\/script')}</script>
+${installable ? '' : '<script type="text/plain" id="licenses">' + scriptText(licenses) + '</script>'}
+<script type="text/plain" id="render-worker">${scriptText(get('render-worker'))}</script>
 <script type="module">${script}</script></body></html>`
 }
 write(web + '/index.html', document(true))
@@ -53,17 +54,16 @@ const assets = ['manifest.webmanifest', 'icon.png', 'icon-192.png', 'apple-touch
 for (const file of assets) cpSync('tablet/' + file, web + '/' + file)
 if (preview) {
   const manifest = JSON.parse(read('tablet/manifest.webmanifest'))
+  // An explicit "./" ID resolves to the origin root. Omit it for previews
+  // so their own start URL identifies them, preserving existing installs.
+  delete manifest.id
   write(web + '/manifest.webmanifest', JSON.stringify({ ...manifest, name: appName, short_name: appName }))
 }
 cpSync('public/rift.svg', web + '/rift.svg')
 cpSync('public/FreePats-CC0.txt', web + '/FreePats-CC0.txt')
 cpSync('public/Cello-CC0.txt', web + '/Cello-CC0.txt')
 const files = ['index.html', 'rift.svg', ...assets]
-const revision = hash(Buffer.concat(files.map((file) => read(web + '/' + file))))
-write(
-  web + '/offline.js',
-  read('tablet/offline.js', 'utf8').replace('BUILD_HASH', revision).replace('BUILD_FILES', JSON.stringify(files)),
-)
+writeWorker(web, { prefix: 'rift-', separator: '-', files, immediate: true })
 console.log('Web folder: ' + web)
 
 if (!webOnly) {

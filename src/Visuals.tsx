@@ -10,7 +10,6 @@ import {
   initPart,
   jpWave,
   voiceModes,
-  seconds,
   shapes,
   synthCount,
   filterTypes,
@@ -425,11 +424,10 @@ function VoiceMode() {
       {mode === 'Poly' ? (
         <span>Drag the handles</span>
       ) : (
-        <label className="voice-glide">
-          Glide
-          <Slider label="Glide" value={p.glide ?? 0} set={(v) => (p.glide = v)} reset={0.09} />
-          {seconds(p.glide ?? 0)}
-        </label>
+        <div className="voice-glide">
+          <Slider label="Glide" value={p.glide ?? 0} set={(v) => (p.glide = v)} reset={0.09}
+            format={n => Math.round(n * 1000) + ' ms'} scale={1000} unit="ms" />
+        </div>
       )}
     </>
   )

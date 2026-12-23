@@ -1,3 +1,5 @@
+import { beginGesture } from '../vmkit/web/controls.ts'
+import { Autosaves, draftIndex, type Draft, type Saved } from './autosave.ts'
 import type { ExportKind } from './export.ts'
 import { punchNames } from './pads.ts'
 import { padWave } from './wavetable.ts'
@@ -137,12 +139,6 @@ audio.onStep = (step, pattern, mask, when) => {
   notify()
 }
 
-interface Saved {
-  dirty?: boolean
-  draft?: Draft
-  song: Song
-  clips: Record<number, Float32Array>
-}
 const database = new Promise<IDBDatabase>((resolve, reject) => {
   const req = indexedDB.open(storageName, 1)
   req.onupgradeneeded = () => req.result.createObjectStore('sets')
@@ -165,45 +161,23 @@ function snapshot(): Saved {
   })
   return { song: structuredClone(s.song), clips, dirty: s.dirty, draft: openDraft }
 }
-// Named projects always have string keys. The current autosave uses ''.
-type Draft = { key: number; name: string; time: number }
+// Positive keys are project-switch history, negative keys are other windows.
+const sessions = new Autosaves(database)
 let openDraft: Draft | undefined
-const draftKeys = [1, 3, 4] // key 1 was the single draft in 1.5
-const draftIndex = 5
-const editsKey = 2
-type Edits = Pick<Saved, 'song' | 'dirty' | 'draft'> & { audioId: string }
-let previousClips: Saved['clips'] = {}
-let audioId = ''
+const branchKey = storageName + '.branch'
+const legacyDraft = 1
 const sessionDrafts = new Map<number, Saved>()
 let autosave = 0
 let pending = false
 function saveCurrent() {
   pending = false
-  const saved = snapshot()
-  const ids = Object.keys(saved.clips).map(Number)
-  // Cropping and import always replace buffers. Unchanged clips can stay
-  // on disk across many edits to the sequence, even during a recording.
-  if (
-    ids.length !== Object.keys(previousClips).length ||
-    ids.some((id) => saved.clips[id] !== previousClips[id])
-  ) {
-    audioId = ids.length ? crypto.getRandomValues(new Uint32Array(4)).join('-') : ''
-    previousClips = saved.clips
-  }
-  const edits: Edits = { song: saved.song, dirty: saved.dirty, draft: saved.draft, audioId }
-  void db((store) => {
-    if (!edits.audioId) {
-      store.delete(editsKey)
-      return store.put(saved, '')
+  void sessions.write(snapshot()).then((others) => {
+    try { sessionStorage.setItem(branchKey, String(sessions.key)) } catch {}
+    const drafts = s.drafts.filter(d => d.key > 0)
+    if (others.length || drafts.length !== s.drafts.length) {
+      s.drafts = [...drafts, ...others]
+      notify()
     }
-    // Check the revision in the same transaction in case another tab
-    // replaced the autosave or the previous write failed.
-    const current = store.get(editsKey)
-    current.onsuccess = () => {
-      if (current.result?.audioId !== edits.audioId) store.put({ ...saved, audioId: edits.audioId }, '')
-      store.put(edits, editsKey)
-    }
-    return current
   }).catch(() => toast('Autosave failed. Check disk space.'))
 }
 export function flushAutosave() {
@@ -223,17 +197,9 @@ function persist() {
 }
 export async function init() {
   try {
-    const saved: Saved & { audioId?: string } = await db((x) => x.get(''))
-    if (saved?.audioId) {
-      const edits: Edits | undefined = await db((x) => x.get(editsKey))
-      if (edits?.audioId === saved.audioId) {
-        saved.song = edits.song
-        saved.dirty = edits.dirty
-        saved.draft = edits.draft
-        previousClips = saved.clips
-        audioId = edits.audioId
-      }
-    }
+    let preferred: number | undefined
+    try { preferred = Number(sessionStorage.getItem(branchKey)) } catch {}
+    const { saved, others } = await sessions.resume(preferred)
     if (saved) {
       restore(saved)
       audio.sync(s.song)
@@ -241,9 +207,10 @@ export async function init() {
     const drafts: Draft[] | undefined = await db((x) => x.get(draftIndex))
     if (drafts) s.drafts = drafts
     else {
-      const last: Saved | undefined = await db((x) => x.get(draftKeys[0]))
-      if (last) s.drafts = [{ key: draftKeys[0], name: last.song.name, time: 0 }]
+      const last: Saved | undefined = await db((x) => x.get(legacyDraft))
+      if (last) s.drafts = [{ key: legacyDraft, name: last.song.name, time: 0 }]
     }
+    s.drafts.push(...others)
     await refresh()
   } catch {
     toast('Local storage unavailable')
@@ -258,21 +225,44 @@ async function refresh() {
   )
   notify()
 }
+// A project can be opened more than once, and undo can cross a load. Only
+// snapshots from the current editing session should follow a Save As.
+let project = Symbol()
+let edits = 0
 export async function save(name: string) {
+  const session = project
+  const version = edits
   const saved = snapshot()
   saved.song.name = name.trim()
   saved.dirty = false
   saved.draft = undefined
+  const key = saved.song.name
+  const overwrite = s.library.includes(key)
   try {
-    await db((x) => x.put(saved, saved.song.name))
-    s.song.name = saved.song.name
-    openDraft = undefined
-    s.dirty = false
+    // A project can appear in another tab while this dialog is open. Only
+    // overwrite if the button actually offered to do so.
+    await db((x) => (overwrite ? x.put(saved, key) : x.add(saved, key)))
+    for (const item of [...past, ...future]) {
+      if (item.project === session) {
+        item.song.name = key
+        item.draft = undefined
+      }
+      if (item.song.name === key) item.dirty = true
+    }
+    if (project === session) {
+      s.song.name = key
+      openDraft = undefined
+      s.dirty = version !== edits
+      if (s.dialog === 'save') s.dialog = ''
+      persist()
+    }
     await refresh()
-    s.dialog = ''
-    toast('Saved “' + s.song.name + '”', 'Saved')
-    persist()
-  } catch {
+    toast('Saved “' + key + '”', 'Saved')
+  } catch (error) {
+    if (!overwrite && error instanceof DOMException && error.name === 'ConstraintError') {
+      await refresh().catch(() => {})
+      return toast('“' + key + '” already exists. Rename or choose Overwrite.')
+    }
     toast('Save failed. Check disk space.')
   }
 }
@@ -283,19 +273,22 @@ export async function remove(name: string) {
 function rememberDraft() {
   // Browsing back and forth should never fill the history with duplicates.
   if (openDraft && s.drafts.some((d) => d.key === openDraft?.key && d.time === openDraft.time)) return
-  // Rotate keys, not audio buffers. The small index lets us show the
-  // previous projects without loading all of their clips at launch.
-  const key = draftKeys.find((n) => !s.drafts.some((d) => d.key === n)) ?? s.drafts.at(-1)!.key
+  const history = s.drafts.filter(d => d.key > 0)
+  // Reserve an independent positive key so the draft is immediately available
+  // in memory. The transaction uses add, so a collision cannot replace data.
+  const [hi, lo] = crypto.getRandomValues(new Uint32Array(2))
+  const key = 7 + (hi >>> 12) * 2 ** 32 + lo
   const previous = snapshot()
-  const drafts = [
-    { key, name: previous.song.name, time: Date.now() },
-    ...s.drafts.filter((d) => d.key !== key),
-  ]
-  s.drafts = drafts
+  const draft = { key, name: previous.song.name, time: Date.now() }
+  const withSessions = (ds: Draft[]) => [...ds, ...s.drafts.filter(d => d.key < 0)]
+  s.drafts = withSessions([draft, ...history.slice(0, 2)])
   sessionDrafts.set(key, previous)
-  void db((store) => {
-    store.put(previous, key)
-    return store.put(drafts, draftIndex)
+  void sessions.remember(draft, previous, history).then(drafts => {
+    sessionDrafts.delete(key)
+    if (s.drafts[0]?.key === key) {
+      s.drafts = withSessions(drafts)
+      notify()
+    }
   }).catch(() => toast('Draft kept in memory only. Check storage before quitting.'))
 }
 export async function load(name: string | number | Draft | null) {
@@ -306,7 +299,9 @@ export async function load(name: string | number | Draft | null) {
   else {
     const key = typeof name === 'string' ? name : name.key
     if (typeof key === 'number') saved = sessionDrafts.get(key)
-    saved ??= await db<Saved>((x) => x.get(key)).catch(() => undefined)
+    saved ??= await (typeof key === 'number' && key < 0
+      ? sessions.open(key)
+      : db<Saved>((x) => x.get(key))).catch(() => undefined)
   }
   if (!saved) return toast('Could not open this project')
   endPass()
@@ -314,6 +309,7 @@ export async function load(name: string | number | Draft | null) {
   if (audio.ready) audio.send('unlatch')
   if (s.dirty) rememberDraft()
   mark()
+  project = Symbol()
   s.writer = null
   s.editSteps = false
   s.notice = ''
@@ -336,7 +332,7 @@ export async function load(name: string | number | Draft | null) {
   changed(false)
   if (s.playing) audio.send('start')
 }
-function restore(data: Saved) {
+function restore(data: Saved, keepPosition = false) {
   s.routing = null
   openDraft = data.draft
   s.dirty = data.dirty ?? true
@@ -362,12 +358,14 @@ function restore(data: Saved) {
     samples[+i] = buffer
     audio.node?.port.postMessage({ type: 'sample', id: +i, buffer })
   }
-  s.pattern = s.song.pattern
-  if (!s.playing) s.step = -1
+  if (!keepPosition) {
+    s.pattern = s.song.pattern
+    if (!s.playing) s.step = -1
+  }
 }
 function historyItem() {
   const cursor = s.writer && { pattern: s.writer.pattern, track: selectedTrack(), column: s.writer.column }
-  return { ...snapshot(), cursor }
+  return { ...snapshot(), cursor, project }
 }
 const past: ReturnType<typeof historyItem>[] = [],
   future: ReturnType<typeof historyItem>[] = []
@@ -411,11 +409,7 @@ export function mark() {
 // One undo entry per gesture, taken just before its first real change. A click
 // or drag that changes nothing leaves the undo and redo history alone.
 export function gesture() {
-  let marked = false
-  return () => {
-    if (!marked) mark()
-    marked = true
-  }
+  return beginGesture(mark)
 }
 export const canUndo = (redo = false) => (redo ? future : past).length > 0
 export function undo(redo = false) {
@@ -430,7 +424,10 @@ export function undo(redo = false) {
   s.message = ''
   s.notice = ''
   ;(redo ? past : future).push(historyItem())
-  restore(data)
+  const keepPosition =
+    project === data.project && s.song.chain === data.song.chain && s.song.pattern === data.song.pattern
+  project = data.project
+  restore(data, keepPosition)
   if (s.writer) {
     const cursor = data.cursor
     s.writer.move(
@@ -440,6 +437,7 @@ export function undo(redo = false) {
   changed(false)
 }
 export function changed(content = true) {
+  edits++
   if (content) {
     s.dirty = true
     openDraft = undefined

@@ -161,8 +161,8 @@
   gap: 7px;
   padding: 0 6px;
 }
-.voice-glide input {
-  width: clamp(52px, 6vw, 116px);
+.voice-glide .vm-slider {
+  width: clamp(112px, 10vw, 155px);
 }
 @media (max-height: 860px) {
   .octave:has(.arp-control) {

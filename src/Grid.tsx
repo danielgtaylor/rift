@@ -227,32 +227,25 @@ export function StepEditor() {
           )}
         </>
       )}
-      <label>
-        Velocity
-        <Slider
-          label="Velocity"
-          min={0.05}
-          value={step.velocity}
-          set={(n) => (commit().velocity = n)}
-          reset={0.85}
-        />
-        <b>{pct(step.velocity)}</b>
-      </label>
+      <Slider
+        label="Velocity"
+        min={0.05}
+        value={step.velocity}
+        set={(n) => (commit().velocity = n)}
+        reset={0.85}
+      />
       {melodic && (
         <>
-          <label>
-            Length
-            <Slider
-              label="Length"
-              value={step.gate}
-              min={0.0625}
-              max={16}
-              step={0.0625}
-              set={(n) => (commit().gate = n)}
-              reset={1}
-            />
-            <b>{Number(step.gate.toFixed(2))}×</b>
-          </label>
+          <Slider
+            label="Length"
+            format={n => n + '×'} scale={1} unit="×"
+            value={step.gate}
+            min={0.0625}
+            max={16}
+            step={0.0625}
+            set={(n) => (commit().gate = n)}
+            reset={1}
+          />
           <div className="durations">
             {[0.25, 0.5, 1, 2, 4, 8, 16].map((n, i) => (
               <button
@@ -265,40 +258,29 @@ export function StepEditor() {
               </button>
             ))}
           </div>
-          <label>
-            Bend
-            <Slider
-              label="Bend"
-              value={step.bend}
-              min={-24}
-              max={24}
-              step={1}
-              reset={0}
-              set={(n) => (commit().bend = n)}
-            />
-            <b>{signed(step.bend)} st</b>
-          </label>
+          <Slider
+            label="Bend"
+            format={n => signed(n) + ' st'} scale={1} unit="st"
+            value={step.bend}
+            min={-24}
+            max={24}
+            step={1}
+            reset={0}
+            set={(n) => (commit().bend = n)}
+          />
           {step.bend !== 0 && (
-            <label>
-              Start bend
-              <Slider
-                label="Start bend"
-                value={step.bendStart}
-                max={0.95}
-                step={0.05}
-                reset={0.5}
-                set={(n) => (commit().bendStart = n)}
-              />
-              <b>{pct(step.bendStart)}</b>
-            </label>
+            <Slider
+              label="Start bend"
+              value={step.bendStart}
+              max={0.95}
+              step={0.05}
+              reset={0.5}
+              set={(n) => (commit().bendStart = n)}
+            />
           )}
         </>
       )}
-      <label>
-        Chance
-        <Slider label="Chance" value={step.chance} set={(n) => (commit().chance = n)} reset={1} />
-        <b>{pct(step.chance)}</b>
-      </label>
+      <Slider label="Chance" value={step.chance} set={(n) => (commit().chance = n)} reset={1} />
       <label>
         Repeat
         <MenuSelect
@@ -731,9 +713,7 @@ export function Grid({ phone = false }: { phone?: boolean }) {
               <div className="spacer" />
               <span className="grid-hint">Pick a step, then play a key · Paint one-shots</span>
               <div className="swing">
-                Swing
                 <Slider value={song.swing} label="Swing" max={0.65} set={(n) => (song.swing = n)} reset={0} />
-                <b>{pct(song.swing)}</b>
               </div>
               <div className="sep" />
               {(!touch || phone) && (
@@ -874,31 +854,20 @@ export function Grid({ phone = false }: { phone?: boolean }) {
                   <>
                     <div className="shield" onClick={() => setMix(-1)} />
                     <div className="popover mix-edit">
-                      <label>
-                        Volume
-                        <Slider
-                          label="Track volume"
-                          value={track.volume}
-                          set={(n) => (track.volume = n)}
-                          reset={t < synthCount ? 0.78 : 0.76}
-                        />
-                        <b>{pct(track.volume)}</b>
-                      </label>
-                      <label>
-                        Pan
-                        <Slider
-                          label="Track pan"
-                          min={-1}
-                          value={track.pan}
-                          set={(n) => (track.pan = n)}
-                          reset={0}
-                        />
-                        <b>
-                          {!track.pan
-                            ? 'C'
-                            : Math.round(Math.abs(track.pan) * 100) + (track.pan < 0 ? 'L' : 'R')}
-                        </b>
-                      </label>
+                      <Slider
+                        label="Track volume" caption="Volume"
+                        value={track.volume}
+                        set={(n) => (track.volume = n)}
+                        reset={t < synthCount ? 0.78 : 0.76}
+                      />
+                      <Slider
+                        label="Track pan" caption="Pan" pan unit="%"
+                        format={n => !n ? 'C' : Number((Math.abs(n) * 100).toFixed(1)) + (n < 0 ? 'L' : 'R')}
+                        min={-1}
+                        value={track.pan}
+                        set={(n) => (track.pan = n)}
+                        reset={0}
+                      />
                     </div>
                   </>
                 )}

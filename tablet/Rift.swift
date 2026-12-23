@@ -69,7 +69,7 @@ struct Instrument: UIViewControllerRepresentable {
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
                                    replyHandler: @escaping (Any?, String?) -> Void) {
-            guard let host = presenter, message.frameInfo.isMainFrame,
+            guard let host = presenter, host.presentedViewController == nil, message.frameInfo.isMainFrame,
                   message.frameInfo.securityOrigin.host == origin.host,
                   let body = message.body as? [String: String], let encoded = body["data"],
                   let data = Data(base64Encoded: encoded), let name = body["name"],
@@ -88,11 +88,11 @@ struct Instrument: UIViewControllerRepresentable {
                 share.popoverPresentationController?.sourceView = host.view
                 share.popoverPresentationController?.sourceRect = CGRect(x: host.view.bounds.midX,
                     y: host.view.bounds.midY, width: 1, height: 1)
-                share.completionWithItemsHandler = { _, _, _, _ in
+                share.completionWithItemsHandler = { _, completed, _, error in
                     try? FileManager.default.removeItem(at: folder)
+                    replyHandler(completed, error?.localizedDescription)
                 }
                 host.present(share, animated: true)
-                replyHandler(nil, nil)
             } catch {
                 replyHandler(nil, error.localizedDescription)
             }

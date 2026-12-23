@@ -1,3 +1,5 @@
+@import '../vmkit/theme.css';
+@import '../vmkit/slider.css';
 @font-face {
   font-family: Inter;
   src: url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2');
@@ -9,14 +11,14 @@
   font-weight: 300 700;
 }
 :root {
-  --aqua: #51ead0;
+  --aqua: var(--vm-accent);
   --accent: var(--aqua);
-  --ink: #edf0f7;
-  --muted: #929bad;
-  --line: #2b303b;
-  --deep: #101218;
-  --panel: #191c24;
-  --controls: #252933;
+  --ink: var(--vm-ink);
+  --muted: var(--vm-muted);
+  --line: var(--vm-line);
+  --deep: var(--vm-canvas);
+  --panel: var(--vm-panel);
+  --controls: var(--vm-control);
   --gap: clamp(10px, 1.52vh, 20px);
   --pad: clamp(12px, 1.27vw, 28px);
   --head: clamp(42px, 5.55vh, 65px);
@@ -177,7 +179,7 @@ header,
 .effect,
 .sample-bar,
 .sample-params,
-.sample-params label,
+.sample-params .vm-slider,
 .keyboard,
 .octave > div,
 .popover label,
@@ -328,38 +330,27 @@ input[type='number']::-webkit-inner-spin-button {
 }
 .volume {
   gap: 10px;
-  width: clamp(86px, 8.4vw, 160px);
+  width: clamp(112px, 9vw, 160px);
 }
 .volume button {
   color: #b4bdcb;
 }
-input[type='range'] {
-  appearance: none;
-  width: 100%;
-  min-width: 0;
-  height: 18px;
-  cursor: pointer;
-  padding: 0;
-  margin: 0;
-  background: transparent;
+/* Dense mixer rows share the same slider, with less padding than the panels. */
+.vm-slider {
+  --vm-slider-pad: 7px;
+  --vm-slider-font: clamp(11px, .94em, 14px);
+  --vm-slider-height: 2.32em;
+  --vm-fill: color-mix(in srgb, var(--accent) 23%, #1c212c);
+  --vm-number: var(--ink);
+  --vm-well: #303542;
+  --vm-edge: #ffffff14;
 }
-input[type='range']::-webkit-slider-runnable-track {
-  height: 4px;
-  border-radius: 3px;
-  background: linear-gradient(to right, var(--accent) var(--pct), #3a404d var(--pct));
-}
-input[type='range']::-webkit-slider-thumb {
-  appearance: none;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  margin-top: -3px;
-  background: var(--accent);
-  box-shadow: 0 1px 4px #0006;
-}
-input[type='range']:hover::-webkit-slider-thumb {
-  box-shadow: 0 0 0 4px #ffffff16;
-}
+.volume .vm-slider, .mix-meter .vm-slider, .route-line .vm-slider,
+.arp-panel .vm-slider, .voice-glide .vm-slider { flex: 1 }
+.volume .vm-slider, .mix-meter .vm-slider { --vm-slider-pad: 5px; --vm-slider-height: 2em }
+.mix-meter .vm-slider { --vm-slider-height: min(2em, 3.2vh) }
+.popover .vm-slider { --vm-slider-height: 33px; --vm-slider-font: 13px; }
+.touch .popover .vm-slider { --vm-slider-height: 40px }
 /* Synth and racks */
 .workspace {
   flex: 1;
@@ -760,14 +751,7 @@ header {
   color: #b7bfce;
   font-size: 0.92em;
 }
-.swing input {
-  width: clamp(75px, 7.2vw, 165px);
-}
-.swing b {
-  color: var(--aqua);
-  width: 2.8em;
-  text-align: right;
-}
+.swing .vm-slider { width: clamp(105px, 10vw, 165px); }
 .sequence {
   padding: 0 calc(var(--pad) * 0.88) var(--gap);
   display: grid;
@@ -1301,7 +1285,7 @@ header {
   opacity: 0.48;
   cursor: default;
 }
-.sample-params label {
+.sample-params .vm-slider {
   flex: 1;
   min-width: 0;
   gap: 0.65em;
@@ -1849,7 +1833,7 @@ body.mapping .knob > * {
 .route-line {
   font-size: 12px;
 }
-.route-line span {
+.route-line > span {
   flex: 0 0 38%;
   color: var(--accent);
 }

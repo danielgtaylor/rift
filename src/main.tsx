@@ -1,3 +1,4 @@
+import { watchOffline } from '../vmkit/web/offline.ts'
 import { createRoot } from 'react-dom/client'
 import { useState } from 'react'
 import synthIcon from '/rift.svg?inline'
@@ -239,6 +240,7 @@ function Volume() {
       </button>
       <Slider
         label="Master volume"
+        caption="Vol"
         content={false}
         title={'Master volume · ' + pct(song.volume)}
         value={song.volume}
@@ -785,13 +787,10 @@ if (import.meta.env.MODE === 'tablet' && !nativeShare) {
   if (!window.isSecureContext) {
     toast('Open Rift over HTTPS to enable audio')
   } else if ('serviceWorker' in navigator) {
-    navigator.serviceWorker
-      .register('./offline.js', { updateViaCache: 'none' })
-      .then(async (registration) => {
-        const ready = await navigator.serviceWorker.ready
-        s.offlineReady = ready.scope === registration.scope
-        notify()
-      })
-      .catch(() => toast('Offline storage unavailable'))
+    watchOffline('./offline.js', (status) => {
+      s.offlineReady = status === 'ready'
+      if (status === 'unavailable') toast('Offline storage unavailable')
+      else notify()
+    })
   }
 }

@@ -1,6 +1,6 @@
 # Rift
 
-[**Play Rift in your browser**](https://danielgtaylor.github.io/rift/) · [**Download for Mac** (Apple silicon)](https://github.com/danielgtaylor/rift/releases/latest/download/Rift-Apple-Silicon.zip) · [Release notes](https://github.com/danielgtaylor/rift/releases)
+[**Play Rift in your browser**](https://rift.voxelmud.com/) · [**Download for Mac** (Apple silicon)](https://github.com/danielgtaylor/rift/releases/latest/download/Rift-Apple-Silicon.zip) · [Release notes](https://github.com/danielgtaylor/rift/releases)
 
 Rift is a polyphonic wavetable synth, sampler and step sequencer for desktop, tablets and phones. Layer two independent synths and five sample tracks, draw modulation, punch in glitch effects and export WAVs and MIDI. The audio engine runs locally. No account or plug-ins required.
 
@@ -10,7 +10,7 @@ Rift is a polyphonic wavetable synth, sampler and step sequencer for desktop, ta
 
 ## Play your first loop
 
-Open [Rift](https://danielgtaylor.github.io/rift/) and tap **Play** or press **Space** to start Sunroof. Hold **1** for talking vowels or tap **2** on the snare for a stutter. **3** builds tension and **4** slows the beat to a stop. You can also hold a **Punch FX** pad and drag with a mouse or finger. Release to drop back into the groove.
+Open [Rift](https://rift.voxelmud.com/) and tap **Play** or press **Space** to start Sunroof. Hold **1** for talking vowels or tap **2** on the snare for a stutter. **3** builds tension and **4** slows the beat to a stop. You can also hold a **Punch FX** pad and drag with a mouse or finger. Release to drop back into the groove.
 
 Use the arrow on a pad or right-click it to choose an effect. With the loop playing, hold any effect in the chooser to preview it, then release to hear the original loop. Tap to assign it. Choosing an effect already on another pad swaps the two. Each project saves its own four assignments for keys **1–4**. Swapping pads leaves previously recorded effects intact.
 
@@ -47,7 +47,7 @@ On a phone or tablet, open **•••** or **Settings** and tap **Enable tilt**
 
 Tap the current project name and choose **New beat** for an empty four-bar project with Sunroof’s instruments. It starts with pattern A looping at 120 BPM. Tap **Save project** in that same menu to name your work.
 
-Open **Projects & demos** to see your saved projects and sixteen demos. The two lines in each preview show the melody and bass across all four bars. Each demo loads the entire arrangement and keeps your master volume. **Return to draft** brings back the last unsaved project you left, even after browsing several demos and reopening Rift. **Earlier drafts** lists up to two more. Save a named project with **⌘S** to keep it permanently on this device.
+Open **Projects & demos** to see your saved projects and sixteen demos. The two lines in each preview show the melody and bass across all four bars. Each demo loads the entire arrangement and keeps your master volume. **Return to draft** brings back the last unsaved project you left, even after browsing several demos and reopening Rift. **Earlier drafts** lists up to two more. When two windows edit the same session, their autosaves branch. A reload returns to that tab’s last successful save. A new window without that history resumes the most recent save. The other sessions appear with the drafts. Rift keeps up to eight recent sessions. Save a named project with **⌘S** to keep it in your local library.
 
 Choose **Lead sound** or **Bass sound** to change a single instrument while keeping your beat and samples. **Wave** changes just the selected oscillator. Undo with **⌘Z**.
 
@@ -55,11 +55,13 @@ Choose **Lead sound** or **Bass sound** to change a single instrument while keep
 
 On an Apple silicon Mac running macOS 12 or later, [download the latest ZIP](https://github.com/danielgtaylor/rift/releases/latest/download/Rift-Apple-Silicon.zip), unzip it and drag **Rift.app** into **Applications**. Quit Rift before replacing an older copy.
 
-Rift is signed locally and hasn't been notarized by Apple. If macOS blocks the first launch, review [Apple’s guidance on opening downloaded apps](https://support.apple.com/en-us/102445). You can also [play in your browser](https://danielgtaylor.github.io/rift/). The Mac app and browser keep separate project libraries.
+Rift is signed locally and hasn't been notarized by Apple. If macOS blocks the first launch, review [Apple’s guidance on opening downloaded apps](https://support.apple.com/en-us/102445). You can also [play in your browser](https://rift.voxelmud.com/). The Mac app and browser keep separate project libraries.
 
 ## Play on a phone
 
-Open [Rift](https://danielgtaylor.github.io/rift/) on your phone. Tap **Projects & demos** to pick a groove, press **Play**, and hold a colored pad for a live effect. The piano and pads stay within reach while you move between editors.
+Open [Rift](https://rift.voxelmud.com/) on your phone. Tap **Projects & demos** to pick a groove, press **Play**, and hold a colored pad for a live effect. The piano and pads stay within reach while you move between editors.
+
+On iPhone, add Rift to the Home Screen and launch it from there before saving your first project. A Safari tab and the Home Screen app can have separate libraries.
 
 <img src="docs/phone.png" alt="Phone synth with live output, punch effects and a one-octave piano" width="320"> <img src="docs/steps.png" alt="One track of the phone sequencer with all 16 steps visible" width="320">
 
@@ -73,13 +75,13 @@ Turn the phone sideways and tap the expand icon beside the octave controls for [
 
 ## Install on iPad
 
-Open [Rift in Safari](https://danielgtaylor.github.io/rift/), tap **Share → More → Add to Home Screen**, turn on **Open as Web App** and tap **Add**. Launch the icon once while online so the instrument can finish caching. [Apple’s Home Screen guide](https://support.apple.com/en-gb/guide/ipad/ipad8f1f7a29/ipados) covers the installation steps.
+Open [Rift in Safari](https://rift.voxelmud.com/), tap **Share → More → Add to Home Screen**, turn on **Open as Web App** and tap **Add**. Launch the icon once while online so the instrument can finish caching. [Apple’s Home Screen guide](https://support.apple.com/en-gb/guide/ipad/ipad8f1f7a29/ipados) covers the installation steps.
 
 Play chords with multiple fingers. Tap **Sound**, **Effects** or **Sequencer** to change views. The moving pattern also opens the sequencer. Tap a step and play a note, or drag to paint one-shots. Painting selects that row for the keyboard, effects and Vary menu. Enable **Edit steps** and tap a note to change length, pitch or bend. Tap **Done** to return to painting. Use the LFO target menu to assign modulation.
 
 If notes light up but you hear nothing, check Rift’s speaker button, the device’s media volume and the selected audio output. Rift requests music playback on touch browsers that support the [Audio Session API](https://developer.mozilla.org/en-US/docs/Web/API/AudioSession/type). On older iPhones, try switching off [Silent Mode](https://bugs.webkit.org/show_bug.cgi?id=237322) as a quick check. To pick up a new build, open Rift online, wait a few seconds and reload. Keep your site data to preserve your songs.
 
-Rift saves songs and samples in local storage on your device. It has no account system or upload service. Browsers, installed web apps and standalone apps can have separate libraries. Clearing site data can remove projects and offline files. Export a WAV to keep a recording of a track.
+Rift saves songs and samples locally on your device. It has no account system or upload service. Browsers, installed web apps and standalone apps can have separate libraries. If you or your browser clear site data, projects and offline files may be lost. Export a WAV to keep a recording of a track.
 
 ## Four-bar grooves
 
@@ -154,6 +156,7 @@ The oscillator follows the pad's audio, trim handles and Reverse setting. Replac
 - Choose **Solo Cello** for a sustained bowed string. Drag vertically for **Tone** and sideways for **Bite**, the strength of the short bow attack. Try **Cantabile** for melody or **Black Rosin** for sharper low strokes.
 - Choose **Amp Stack** for sampled electric guitar. Drag the display vertically for Tone and horizontally for amp Gain. The bright line follows the cabinet output as you play. Unison at 2v plays a different take on each side. In **Downstroke**, OSC B adds the fifth. Turn it off for single-note riffs.
 - Drag the point on the filter to set cutoff and resonance. Its background spectrum shows the master output. In **Envelope**, pull the peak right for a slower attack. Drag the middle point sideways for decay and vertically for sustain. Pull the last point left for a longer release.
+- Drag a filled slider sideways or tap its track. Click the number or press **Enter** for exact entry. Press **Esc** to cancel. Double-click the track or press **Delete** to reset. Right-click a routable Mix control to adjust its links.
 - Drag knobs vertically, hold **Shift** for small adjustments, or double-click to reset. Click an effect icon to switch it on, click the name for parameters, and drag its dotted handle to reorder it. Raising either Mix control enables the effect. The power button in the Effects header bypasses just that track.
 - For a heavy bass, select **Bass**, open **Effects → Distortion**, choose **Growl**, and drag **LFO 2** onto **Tone**. Try **Fold** for a harsher texture. **Classic** keeps the original soft saturation.
 - Play the on-screen keyboard or the computer keys shown on it. Piano keys, pads and Punch FX follow physical QWERTY positions even on other keyboard layouts. Use **[** and **]** to change octave. Use the settings button to connect MIDI inputs. Rift supports note velocity, channel and polyphonic aftertouch, pitch bend and CC1.
@@ -232,7 +235,7 @@ Realtime playback and the export worker share `src/engine.ts`, `src/synth.ts`, `
 
 ## License and credits
 
-Rift’s original source, presets and artwork are available under the [MIT License](LICENSE). React, Lucide, Inter and Space Grotesk retain their own licenses. The [runtime notices](https://danielgtaylor.github.io/rift/licenses.txt) are assembled from the installed dependencies during the build.
+Rift’s original source, presets and artwork are available under the [MIT License](LICENSE). React, Lucide, Inter and Space Grotesk retain their own licenses. The [runtime notices](https://rift.voxelmud.com/licenses.txt) are assembled from the installed dependencies during the build.
 
 Amp Stack uses 22 bridge pickup recordings from [FreePats FSBS Electric Guitar Direct](https://freepats.zenvoid.org/ElectricGuitar/clean-electric-guitar.html#FSBS_Direct), released under [CC0](public/FreePats-CC0.txt). The recordings in `src/assets/bridge.json` are trimmed to the pick attack with crossfaded sustain loops and stored as base64-encoded 24 kHz mono signed 16-bit little-endian PCM. `src/guitar.ts` applies palm damping, distortion and cabinet filtering in real time.
 
@@ -247,3 +250,10 @@ python tools/bridge.py /path/to/guitar/samples/bridge
 python tools/upright.py /path/to/piano/samples
 python tools/cello.py /path/to/cello/Samples
 ```
+
+
+## VoxelMud Kit
+
+This checkout includes the shared files it uses in `vmkit/`. Builds work independently. To update them, edit `vmkit.json` as needed and run `npm run kit:sync -- ../synth2` from a sibling `voxel-mud` checkout. Review the diff, run the app tests and include `vmkit/versions.json` with the changes.
+
+Browser projects belong to their original site. Keep your original installation available for projects saved there.

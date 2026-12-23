@@ -1,3 +1,5 @@
+import { createSlider, type SliderOptions } from '../vmkit/web/slider.ts'
+import { dragPointer, parameter, position } from '../vmkit/web/controls.ts'
 import { X } from 'lucide-react'
 import {
   ModRings,
@@ -38,31 +40,15 @@ export function drag(
   end?: (ev: PointerEvent) => void,
 ) {
   e.preventDefault()
-  const el = e.currentTarget
-  el.setPointerCapture(e.pointerId)
-  const startX = e.clientX,
-    startY = e.clientY
-  const run = (ev: PointerEvent) => {
-    if (ev.pointerId === e.pointerId) move(ev.clientX - startX, ev.clientY - startY, ev)
-  }
-  const finish = (ev: PointerEvent) => {
-    if (ev.pointerId !== e.pointerId) return
-    window.removeEventListener('pointermove', run)
-    window.removeEventListener('pointerup', finish)
-    window.removeEventListener('pointercancel', finish)
-    end?.(ev)
-  }
-  window.addEventListener('pointermove', run)
-  window.addEventListener('pointerup', finish)
-  window.addEventListener('pointercancel', finish)
+  dragPointer(e.currentTarget, e.nativeEvent, move, end)
 }
 export function Knob(p: Param) {
   const { label, value, set, min = 0, max = 1, log, format = pct, reset = 0.5 } = p
-  const fraction = log ? Math.log(value / min) / Math.log(max / min) : (value - min) / (max - min)
+  const curve = log ? 'log' : 'linear'
+  const fraction = position(value, min, max, curve)
   const motion = useModulation(p.slot, fraction)
   const at = (f: number) => {
-    const pos = clamp(f),
-      n = log ? min * (max / min) ** pos : min + (max - min) * pos
+    const n = parameter(f, min, max, curve)
     return p.step ? Math.round(n / p.step) * p.step : n
   }
   return (
@@ -155,59 +141,40 @@ export function Knob(p: Param) {
     </div>
   )
 }
+const sliderPercent = (n: number) => Number((n * 100).toFixed(1)) + '%'
+
 export function Slider({
-  slot,
-  label,
-  value,
-  set,
-  min = 0,
-  max = 1,
-  step = 0.001,
-  reset = 0.5,
-  title,
-  content = true,
-}: Param) {
-  // The browser moves the thumb. Snapshot at the first change after a press,
-  // so a click that lands on the thumb or a held arrow key is at most one edit.
-  const begin = useRef(mark)
-  const arm = () => (begin.current = gesture())
-  const rest = () => (begin.current = mark)
-  // Piano and pad keys still play while a slider has focus. Only these move it.
-  const moves = (key: string) => key.startsWith('Arrow') || ['Home', 'End', 'PageUp', 'PageDown'].includes(key)
-  return (
-    <input
-      {...destination(slot)}
-      type="range"
-      min={min}
-      max={max}
-      step={step}
-      value={value}
-      title={title || label}
-      aria-label={label}
-      style={{ '--pct': pct((value - min) / (max - min)) } as CSSProperties}
-      onPointerDown={arm}
-      onKeyDown={(e) => {
-        if (!e.repeat && moves(e.key)) arm()
-      }}
-      onPointerUp={rest}
-      onPointerCancel={rest}
-      onKeyUp={(e) => {
-        if (moves(e.key)) rest()
-      }}
-      onBlur={rest}
-      onChange={(e) => {
-        const next = +e.target.value
-        if (next === value) return
-        begin.current()
-        set(next)
-        changed(content)
-      }}
-      onDoubleClick={() => {
-        if (value === reset) return
-        edit(() => set(reset), content)
-      }}
-    />
-  )
+  slot, label, caption, value, set, min = 0, max = 1, step = 0.001, reset = 0.5,
+  title, content = true, format = sliderPercent, scale = 100, unit = '%', pan = false,
+}: Param & { caption?: string; scale?: number; unit?: string; pan?: boolean }) {
+  const routing = destination(slot)
+  const box = useRef<HTMLDivElement>(null)
+  const slider = useRef<ReturnType<typeof createSlider> | null>(null)
+  useLayoutEffect(() => {
+    const options: SliderOptions = {
+      label, caption, min, max, step, value, defaultValue: reset, format,
+      unit,
+      entry: {
+        show: n => n * scale, read: n => n / scale,
+        parse: pan ? text => {
+          if (/^C$/i.test(text)) return 0
+          const pair = /^(\d+(?:\.\d+)?)\s*([LR])$/i.exec(text)
+          if (pair) return Number(pair[1]) / 100 * (pair[2].toUpperCase() === 'L' ? -1 : 1)
+        } : undefined,
+      },
+      before: mark,
+      set: n => { set(n); changed(content) },
+      customContext: !!routing.onContextMenu,
+      hint: routing.onContextMenu ? label + ' · Right-click for routing' : title,
+    }
+    if (slider.current) slider.current.update(options)
+    else slider.current = createSlider(options, box.current!)
+  })
+  useLayoutEffect(() => () => {
+    slider.current?.destroy()
+    slider.current = null
+  }, [])
+  return <div ref={box} className="vm-slider" {...routing} />
 }
 export function Toggle({ on, flip, label }: { on: boolean; flip: () => void; label: string }) {
   return (
@@ -295,18 +262,18 @@ export function Routing() {
     const name = slot === undefined ? targetLabel(target) : sourceNames[id]
     return (
       <div key={id + '-' + target} style={tint(lfoColors[id])} className="route-line">
-        <span>{name}</span>
+        {!route && <span>{name}</span>}
         {route ? (
           <>
             <Slider
               label={name + ' amount'}
+              caption={name}
               value={route.amount}
               min={-1}
               step={0.01}
               set={(n) => (route.amount = n)}
               reset={0.65}
             />
-            <b>{pct(route.amount)}</b>
             <button
               title={'Remove ' + name}
               onClick={() => edit(() => l.routes.splice(l.routes.indexOf(route), 1))}

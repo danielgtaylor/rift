@@ -259,14 +259,11 @@
   flex: 1;
   min-width: 20px;
 }
-/* Match the thumb's travel from center to center at the two extremes. */
+/* Live modulation sits below the saved mix, across the whole fill. */
 .mix-motion {
   position: absolute;
-  inset: 50% 5px auto;
+  inset: auto 0 1px;
   pointer-events: none;
-}
-.touch .mix-motion {
-  inset-inline: 9px;
 }
 .mix-motion i {
   position: absolute;
@@ -277,7 +274,7 @@
 }
 .mix-motion i:last-child {
   width: 4px;
-  height: 14px;
+  height: 7px;
   transform: translate(-50%, -50%);
   box-shadow: 0 0 0 1px #161b22, 0 0 7px currentColor;
 }
@@ -390,7 +387,7 @@
 .phone .mods .aftertouch svg {
   display: none;
 }
-.route-line span {
+.route-line > span {
   overflow-wrap: anywhere;
   line-height: 1.28;
 }
@@ -685,3 +682,7 @@
     display: block;
   }
 }
+
+.touch .mix-meter { height: 100%; align-items: center; }
+.touch .mix-meter .vm-slider { min-height: 0; height: min(44px, 100% - 4px); }
+.touch .mix-motion { top: calc(50% + min(21px, 50% - 3px)); bottom: auto; }

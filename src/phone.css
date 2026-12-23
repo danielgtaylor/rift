@@ -395,7 +395,7 @@ main.phone {
   flex: 1;
   padding: 0 3px;
 }
-.phone .sample-params label {
+.phone .sample-params .vm-slider {
   order: 1;
   flex: 1 0 45%;
   gap: 5px;
@@ -404,8 +404,8 @@ main.phone {
   min-width: 3em;
   font-size: 11px;
 }
-.phone .sample-params input {
-  height: 26px;
+.phone .sample-params .vm-slider {
+  --vm-slider-height: 32px;
 }
 @container (max-width: 370px) {
   .phone .sample-params button svg {
@@ -460,7 +460,7 @@ main.phone {
   flex: 1;
   gap: 6px;
 }
-.phone .swing input {
+.phone .swing .vm-slider {
   flex: 1;
   max-width: 110px;
 }
@@ -918,8 +918,8 @@ main.phone.wide {
   .phone .sample-params {
     row-gap: 2px;
   }
-  .phone .sample-params input {
-    height: 20px;
+  .phone .sample-params .vm-slider {
+    --vm-slider-height: 25px;
   }
 }
 @container (max-height: 255px) {

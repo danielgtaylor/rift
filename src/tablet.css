@@ -183,7 +183,7 @@
   .touch:not(.phone) .sample-mode {
     margin-right: auto;
   }
-  .touch:not(.phone) .sample-params label {
+  .touch:not(.phone) .sample-params .vm-slider {
     order: 1;
     flex: 1 0 45%;
   }
@@ -196,14 +196,8 @@
 .touch .sample-pads kbd {
   display: none;
 }
-.touch input[type='range'] {
-  height: 28px;
-}
-.touch input[type='range']::-webkit-slider-thumb {
-  width: 18px;
-  height: 18px;
-  margin-top: -7px;
-}
+.touch .vm-slider { --vm-slider-height: 32px; }
+.touch .mix-meter .vm-slider { --vm-slider-height: 28px; }
 .touch :is(input[type='number'], input[type='text'], select) {
   font-size: 16px;
 }
@@ -399,7 +393,7 @@
   }
   .touch .volume {
     gap: 4px;
-    width: 85px;
+    width: 108px;
   }
   .touch .brand img {
     width: 26px;
@@ -480,8 +474,8 @@
   .touch .knob {
     max-width: 115px;
   }
-  .touch .swing input {
-    width: 56px;
+  .touch .swing .vm-slider {
+    width: 108px;
   }
   .touch .sequence {
     gap: 7px;
