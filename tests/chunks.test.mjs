@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import '../src/instruments.ts'
 import { Engine } from '../src/engine.ts'
 import { Synth } from '../src/synth.ts'
 import { banks, wave, waveBank } from '../src/sound.ts'

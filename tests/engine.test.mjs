@@ -12,6 +12,7 @@ import {
   keyboardOctave,
   makeStep,
 } from '../src/model.ts'
+import '../src/instruments.ts'
 import { Engine } from '../src/engine.ts'
 import { Rack } from '../src/effects.ts'
 import { renderLoop } from '../src/export.ts'

@@ -1,23 +1,16 @@
 // FreePats FSBS Direct, bridge pickup (CC0). The bank contains alternate picks
 // at each root, trimmed to the attack and a crossfaded sustain loop, mono 24 kHz.
-import bank from './assets/bridge.json' with { type: 'json' }
-
-import { decode } from './pcm.ts'
-
-const strings = bank.map(({ root, takes }) => ({
-  root,
-  period: 24000 / (440 * 2 ** ((root - 69) / 12)),
-  takes: takes.map(({ loop, pcm }) => ({ loop, data: decode(pcm) })),
-}))
+import { recording, type Strings } from './recordings.ts'
 
 // Phase counts string cycles, so bends, detune and modulation use the same
 // pitch clock as the other oscillators. Pick a recording only once per attack.
 export class Pick {
-  string: (typeof strings)[number]
+  string: Strings
   stroke: number
   damped = new Float32Array(8)
   mute: number
   constructor(note: number, stroke: number, velocity: number) {
+    const strings = recording('guitar')
     this.string = strings.reduce((a, b) => (Math.abs(note - a.root) <= Math.abs(note - b.root) ? a : b))
     this.stroke = stroke
     this.mute = Math.min(1, Math.max(0, (0.83 - velocity) * 8))

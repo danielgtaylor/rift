@@ -1,6 +1,7 @@
 import { Onset } from './clip.ts'
 import { Engine } from './engine.ts'
 import { clamp } from './model.ts'
+import { addRecordings } from './recordings.ts'
 import { banks } from './sound.ts'
 declare const sampleRate: number
 declare const currentTime: number
@@ -36,8 +37,9 @@ export function registerInstrument() {
       super()
       this.port.onmessage = ({ data: m }) => {
         if (m.tables) Object.assign(this.tables, m.tables)
-        // Wave banks and factory sounds arrive with the first song that uses them.
+        // Wave banks, recordings and factory sounds arrive with the first song that uses them.
         if (m.banks) Object.assign(banks, m.banks)
+        if (m.recordings) addRecordings(m.recordings)
         if (this.engine && m.samples) Object.assign(this.engine.samples, m.samples)
         if (!this.engine && m.song) {
           this.engine = new Engine(m.song, sampleRate, { tables: this.tables, samples: m.samples })

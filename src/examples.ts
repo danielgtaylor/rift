@@ -1,5 +1,5 @@
-import bank from './assets/cello.json' with { type: 'json' }
-import { decode } from './pcm.ts'
+import './instruments.ts'
+import { recording } from './recordings.ts'
 import { Filter } from './filter.ts'
 
 export const examples = {
@@ -31,11 +31,11 @@ export type Side = 0 | 1
 export const exampleRate = 16000
 
 // Use a single recorded CC0 bow stroke from Rift's existing cello bank.
-// Work on fresh PCM, independent of the synth, live input and project samples.
+// Work on a copy, independent of the synth, live input and project samples.
 export function exampleAudio(topic: SoundTopic, side: Side, volume: number) {
-  const zone = bank.zones.find((z) => z.root === 60)!
+  const zone = recording('cello').zones.find((z) => z.root === 60)!
   const delay = topic === 'FX mix'
-  const sample = decode((delay ? zone.bite : zone.bow).pcm)
+  const sample = (delay ? zone.bite : zone.bow).data
   const rate = exampleRate
   const frames = Math.round(rate * (delay ? 0.32 : 0.95))
   const offset = delay ? 0 : Math.round(rate * 0.15)

@@ -1,22 +1,8 @@
 // Solo cello, Karoryfer x bigcat v1.001 (CC0). Keep the attack and body
 // on the same pitch clock as the oscillators, including bends and pressure.
-import bank from './assets/cello.json' with { type: 'json' }
-import { decode } from './pcm.ts'
+import { recording, type Recordings, type Stroke } from './recordings.ts'
 
-function take(root: number, { cents, pcm, loop }: typeof bank.arco) {
-  const period = 16000 / (440 * 2 ** ((root + cents / 100 - 69) / 12))
-  return { period, data: decode(pcm), loop }
-}
-
-const zones = bank.zones.map(({ root, bow, bite }) => ({
-  root,
-  bow: take(root, bow),
-  bite: take(root, bite),
-}))
-const arco = take(60, bank.arco)
-const short = zones.find((z) => z.root === 60)!.bite
-
-function read({ period, data, loop }: typeof arco, phase: number) {
+function read({ period, data, loop }: Stroke, phase: number) {
   let pos = phase * period
   if (pos < 0) return 0
   if (pos >= data.length) {
@@ -28,12 +14,16 @@ function read({ period, data, loop }: typeof arco, phase: number) {
   return (data[i] + (next - data[i]) * (pos - i)) / 32768
 }
 
-export const celloPad = (phase: number, staccato: boolean) => read(staccato ? short : arco, phase)
+export function celloPad(phase: number, staccato: boolean) {
+  const cello = recording('cello')
+  return read(staccato ? cello.short : cello.arco, phase)
+}
 
 export class Bow {
-  zone: (typeof zones)[number]
+  zone: Recordings['cello']['zones'][number]
   low = new Float32Array(8)
   constructor(note: number) {
+    const { zones } = recording('cello')
     this.zone = zones.reduce((a, b) => (Math.abs(a.root - note) <= Math.abs(b.root - note) ? a : b))
   }
   read(voice: number, phase: number, velocity: number, tone: number, bite: number) {

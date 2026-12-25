@@ -7,8 +7,10 @@ import type { ExportKind } from './export.ts'
 import type { Ending } from './arrange.ts'
 import renderUrl from './render-worker.ts?worker&url'
 import { makeSample, waveBank } from './sound.ts'
+import './instruments.ts'
+import { recording, type Recordings } from './recordings.ts'
 import { padTables } from './wavetable.ts'
-import { type PunchEvent, type Song } from './model.ts'
+import { celloWave, guitarWave, pianoWave, type PunchEvent, type Song } from './model.ts'
 
 export const rate = 48000
 // The one-file web and tablet builds carry the audio engine inline.
@@ -28,6 +30,23 @@ const unavailable = 'Could not start audio. Press Play to try again.'
 export const samples: Float32Array[] = []
 export function sampleData(id: number) {
   return (samples[id] ??= makeSample(id, rate))
+}
+// The recording behind an oscillator's wave, by the name it is sent under.
+function waveRecording(wave: number): Partial<Recordings> {
+  if (wave === pianoWave) return { piano: recording('piano') }
+  if (wave === celloWave) return { cello: recording('cello') }
+  if (wave === guitarWave) return { guitar: recording('guitar') }
+  return {}
+}
+// The sounds and recordings that the export worker needs to play a song.
+export function exportSources(song: Song) {
+  const sounds: Float32Array[] = []
+  for (const { sample } of song.tracks)
+    if (sample >= 0) sounds[sample] = isClip(sample) ? samples[sample] : sampleData(sample)
+  const recordings: Partial<Recordings> = {}
+  for (const { oscs } of song.parts)
+    for (const { wave } of oscs) Object.assign(recordings, waveRecording(wave))
+  return { samples: sounds, recordings }
 }
 const silent = () => ({
   sounding: false,
@@ -228,10 +247,11 @@ class Audio {
     }
   }
   private preparing?: ReturnType<typeof setTimeout>
-  // Make the sounds, wave banks and pad tables of a new song before anybody
-  // plays, so that the first touch only has to send them. Each one is a task
-  // of its own, which keeps the page responsive. A touch stops this, because
-  // loading the engine needs the main thread. sync() makes what is still missing.
+  // Make the sounds, wave banks and pad tables of a new song and unpack its
+  // recordings before anybody plays, so that the first touch only has to send
+  // them. Each one is a task of its own, which keeps the page responsive. A
+  // touch stops this, because loading the engine needs the main thread. sync()
+  // makes what is still missing.
   prepare(delay = 0) {
     const song = this.song
     const sounds = song.tracks.filter(({ sample }) => sample >= 0 && !isClip(sample))
@@ -239,6 +259,7 @@ class Audio {
     const work = [
       ...sounds.map(({ sample }) => () => sampleData(sample)),
       ...oscs.map(({ wave }) => () => waveBank(wave)),
+      ...oscs.map(({ wave }) => () => waveRecording(wave)),
       () => padTables(song, rate, sampleData),
     ]
     const next = () => {
@@ -271,17 +292,19 @@ class Audio {
       this.sent.add(sample)
       sounds[sample] = sampleData(sample)
     }
-    // The same goes for the wave banks of its oscillators.
+    // The same goes for the wave banks and recordings of its oscillators.
     const banks: Float32Array[] = []
+    const recordings: Partial<Recordings> = {}
     for (const { oscs } of song.parts) {
       for (const { wave } of oscs) {
         const bank = waveBank(wave)
         if (!bank || this.sentBanks.has(wave)) continue
         this.sentBanks.add(wave)
         banks[wave] = bank
+        Object.assign(recordings, waveRecording(wave))
       }
     }
-    this.node.port.postMessage({ type: 'sync', song, tables: updates, samples: sounds, banks })
+    this.node.port.postMessage({ type: 'sync', song, tables: updates, samples: sounds, banks, recordings })
   }
   async decode(blob: Blob) {
     const ready = this.wake(false)
@@ -303,11 +326,8 @@ class Audio {
         worker.terminate()
         saveFile(new Blob([data.bytes], { type: data.type }), data.name).then(resolve, reject)
       }
-      const clips: Float32Array[] = []
-      if (kind !== 'midi') {
-        for (const { sample } of song.tracks) if (isClip(sample)) clips[sample] = samples[sample]
-      }
-      worker.postMessage({ song, samples: clips, rate, kind, repeats, ending })
+      const sources = kind === 'midi' ? {} : exportSources(song)
+      worker.postMessage({ song, ...sources, rate, kind, repeats, ending })
     })
   }
 }

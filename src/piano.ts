@@ -1,18 +1,13 @@
 // FreePats Upright Piano KW, soft layer. The phase clock is in string
 // cycles so unison, pitch slides and aftertouch work across sample zones.
-import bank from './assets/upright.json' with { type: 'json' }
-import { decode } from './pcm.ts'
-
-const keys = bank.map(({ root, pcm }) => ({
-  period: 16000 / (440 * 2 ** ((root - 69) / 12)),
-  data: decode(pcm),
-}))
+import { recording, type Key } from './recordings.ts'
 
 export class Hammer {
-  key: (typeof keys)[number]
+  key: Key
   low = new Float32Array(8)
   constructor(note: number) {
-    this.key = keys[Math.max(0, Math.min(keys.length - 1, Math.round((note - bank[0].root) / 6)))]
+    const keys = recording('piano')
+    this.key = keys[Math.max(0, Math.min(keys.length - 1, Math.round((note - keys[0].root) / 6)))]
   }
   read(voice: number, phase: number, velocity: number, tone: number, felt: number) {
     const { data, period } = this.key

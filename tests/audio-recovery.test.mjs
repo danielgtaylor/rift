@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
-import { preset } from '../src/model.ts'
+import { celloWave, guitarWave, pianoWave, preset } from '../src/model.ts'
 import { mediaDuration } from '../src/clip.ts'
 import { sineWave } from '../src/basic.ts'
 
@@ -60,7 +60,7 @@ globalThis.AudioWorkletNode = class {
     return node
   }
 }
-const { audio, samples } = await import('../src/audio.ts')
+const { audio, exportSources, samples } = await import('../src/audio.ts')
 const { banks } = await import('../src/sound.ts')
 hooks.deregister()
 audio.song = preset()
@@ -162,7 +162,7 @@ test('returning to the page asks a running engine for fresh reports', async () =
   }
 })
 
-test('each factory sound and wave bank is sent once, with the first song that uses it', async () => {
+test('each factory sound, wave bank and recording is sent once, with the first song that uses it', async () => {
   audio.send('start')
   await audio.ready
   const { messages } = audio.node
@@ -186,6 +186,25 @@ test('each factory sound and wave bank is sent once, with the first song that us
   audio.sync(next)
   assert.deepEqual(ids(messages.at(-1)), [0])
   assert.deepEqual(bankIds(messages.at(-1)), new Set([added]))
+  const played = structuredClone(next)
+  played.parts[0].oscs[0].wave = pianoWave
+  played.parts[1].oscs[0].wave = guitarWave
+  assert.deepEqual(messages.at(-1).recordings, {})
+  audio.sync(played)
+  assert.deepEqual(Object.keys(messages.at(-1).recordings), ['piano', 'guitar'])
+  assert.equal(messages.at(-1).recordings.guitar.length, 8)
+  audio.sync(played)
+  assert.deepEqual(messages.at(-1).recordings, {})
+})
+
+test('an export gets the sounds and recordings its song plays', () => {
+  const song = structuredClone(audio.song)
+  song.parts[0].oscs[0].wave = celloWave
+  song.parts[1].oscs[0].wave = guitarWave
+  const sources = exportSources(song)
+  assert.ok(sources.samples[song.tracks[2].sample].length)
+  assert.deepEqual(Object.keys(sources.recordings), ['cello', 'guitar'])
+  assert.equal(sources.recordings.cello.zones.length, 7)
 })
 
 test('an import is measured before decoding, and always lets go of its URL', async (t) => {

@@ -55,7 +55,7 @@ def take(path, root, cents, length, sustain=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("samples", type=Path, help="Path to the library's Samples folder")
-    parser.add_argument("--output", type=Path, default=Path("src/assets/cello.json"))
+    parser.add_argument("--output", type=Path, default=Path("cello.json"))
     args = parser.parse_args()
     zones = []
     for name, root, long_cents, short_cents in KEYS:

@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import '../src/instruments.ts'
 import { Engine } from '../src/engine.ts'
 import { initPart, makeStep, newBeat, preset, shapes } from '../src/model.ts'
 import { filterSlot, pitchSlot } from '../src/modulation.ts'

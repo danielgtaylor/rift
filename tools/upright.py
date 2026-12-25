@@ -35,7 +35,7 @@ def take(path, index):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("samples", type=Path, help="Path to the extracted samples directory")
-    parser.add_argument("--output", type=Path, default=Path("src/assets/upright.json"))
+    parser.add_argument("--output", type=Path, default=Path("upright.json"))
     args = parser.parse_args()
     bank = [take(args.samples / f"{key}vL.flac", i) for i, key in enumerate(KEYS)]
     args.output.write_text(json.dumps(bank, indent=2) + "\n")

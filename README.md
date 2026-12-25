@@ -261,18 +261,19 @@ Realtime playback and the export worker share `src/engine.ts`, `src/synth.ts`, `
 
 Rift’s original source, presets and artwork are available under the [MIT License](LICENSE). React, Lucide, Inter and Space Grotesk retain their own licenses. The [runtime notices](https://rift.voxelmud.com/licenses.txt) are assembled from the installed dependencies during the build.
 
-Amp Stack uses 22 bridge pickup recordings from [FreePats FSBS Electric Guitar Direct](https://freepats.zenvoid.org/ElectricGuitar/clean-electric-guitar.html#FSBS_Direct), released under [CC0](public/FreePats-CC0.txt). The recordings in `src/assets/bridge.json` are trimmed to the pick attack with crossfaded sustain loops and stored as base64-encoded 24 kHz mono signed 16-bit little-endian PCM. `src/guitar.ts` applies palm damping, distortion and cabinet filtering in real time.
+Amp Stack uses 22 bridge pickup recordings from [FreePats FSBS Electric Guitar Direct](https://freepats.zenvoid.org/ElectricGuitar/clean-electric-guitar.html#FSBS_Direct), released under [CC0](public/FreePats-CC0.txt). The recordings in `src/assets/bridge.json` are trimmed to the pick attack with crossfaded sustain loops, in 24 kHz mono. `src/guitar.ts` applies palm damping, distortion and cabinet filtering in real time.
 
 Upright Piano uses nine soft notes from [FreePats Upright Piano KW](https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html#UprightKW), also [CC0](public/FreePats-CC0.txt). The recordings in `src/assets/upright.json` cover C2 to C6 in half-octave steps. They are trimmed, faded and downmixed to 16 kHz mono. `src/piano.ts` selects the nearest recording and shapes its tone in response to velocity and pressure.
 
 Solo Cello, Cello Arco and Cello Chop use 15 individual bow strokes from [Karoryfer × bigcat cello v1.001](https://github.com/sfzinstruments/karoryfer-bigcat.cello/tree/v1.001), released under [CC0](public/Cello-CC0.txt). The 16 kHz mono bank in `src/assets/cello.json` combines seven pairs of sustained and staccato recordings with a softer middle C. Soul Cut combines an original upright chord with that softer cello.
 
-All three prepared banks ship with the source. To regenerate them, extract the SFZ + FLAC releases of FSBS Direct (2022-09-11) and Upright Piano KW (2022-02-21), plus the cello library above. From the repository root, run these commands in a Python environment with NumPy, SciPy and SoundFile.
+All three prepared banks ship with the source as 16-bit PCM, packed without loss in the text format that `src/pcm.ts` describes. Only the page carries them. It unpacks an instrument when a song first uses it, and sends the result to the audio thread and the export worker with the song. To regenerate the banks, extract the SFZ + FLAC releases of FSBS Direct (2022-09-11) and Upright Piano KW (2022-02-21), plus the cello library above. From the repository root, run these commands in a Python environment with NumPy, SciPy and SoundFile. Then pack the three files they write.
 
 ```sh
 python tools/bridge.py /path/to/guitar/samples/bridge
 python tools/upright.py /path/to/piano/samples
 python tools/cello.py /path/to/cello/Samples
+for bank in bridge upright cello; do node tools/pack.mjs $bank.json src/assets/$bank.json; done
 ```
 
 

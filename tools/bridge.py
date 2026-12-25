@@ -50,7 +50,7 @@ def take(path, note):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bridge", type=Path, help="Path to the extracted samples/bridge directory")
-    parser.add_argument("--output", type=Path, default=Path("src/assets/bridge.json"))
+    parser.add_argument("--output", type=Path, default=Path("bridge.json"))
     args = parser.parse_args()
     bank = []
     for key, root, picks in PICKS:
