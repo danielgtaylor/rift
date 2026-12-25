@@ -15,7 +15,7 @@ import {
   patternOrder,
   sampleIds,
 } from './model.ts'
-import { makeSample, tau } from './sound.ts'
+import { makeSample, tau, waveBank } from './sound.ts'
 import { Output, Rack } from './effects.ts'
 import { Synth } from './synth.ts'
 import { Modulation, Expression } from './modulation.ts'
@@ -101,6 +101,8 @@ export class Engine {
     // linked pads. Notes only ever read a sound that is already here.
     for (const { sample } of song.tracks)
       if (sampleIds.includes(sample)) this.samples[sample] ??= makeSample(sample, this.rate)
+    // The page sends the banks of a live song along. An export builds its own.
+    for (const { oscs } of song.parts) for (const { wave } of oscs) waveBank(wave)
     tables ??= padTables(song, this.rate, (id) => this.samples[id])
     for (const synth of this.synths) synth.tables = tables
     this.active.length = 0

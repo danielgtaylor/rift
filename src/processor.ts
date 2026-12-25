@@ -1,5 +1,6 @@
 import { Onset } from './clip.ts'
 import { Engine } from './engine.ts'
+import { banks } from './sound.ts'
 declare const sampleRate: number
 declare const currentTime: number
 declare class AudioWorkletProcessor {
@@ -29,7 +30,8 @@ export function registerInstrument() {
       super()
       this.port.onmessage = ({ data: m }) => {
         if (m.tables) Object.assign(this.tables, m.tables)
-        // Factory sounds arrive with the first song that uses them.
+        // Wave banks and factory sounds arrive with the first song that uses them.
+        if (m.banks) Object.assign(banks, m.banks)
         if (this.engine && m.samples) Object.assign(this.engine.samples, m.samples)
         if (!this.engine && m.song) {
           this.engine = new Engine(m.song, sampleRate, { tables: this.tables, samples: m.samples })

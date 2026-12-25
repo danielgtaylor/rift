@@ -20,7 +20,7 @@ import {
   type Osc,
   type Patch,
 } from './model.ts'
-import { wave } from './sound.ts'
+import { wave, waveBank } from './sound.ts'
 import { padTable, padWave } from './wavetable.ts'
 import { state as s, currentPart, mark, gesture, changed, edit, notify } from './store.ts'
 import { drag, MenuSelect, Slider } from './controls.tsx'
@@ -144,6 +144,8 @@ function surface(c: CanvasRenderingContext2D, w: number, h: number, osc: Osc, fl
   const pad = osc.wave - padWave
   const source = pad >= 0 ? s.song.tracks[synthCount + pad] : undefined
   const table = source && padTable(pad, source, sampleData(source.sample), rate)
+  // The first look at a wave builds its bank.
+  waveBank(osc.wave)
   const noise = osc.wave === noiseWave
   const ruler = waveScale(osc.wave, w, h)
   const top = h > 158 && isBasic(osc.wave) ? 42 : 28,

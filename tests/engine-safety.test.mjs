@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Engine } from '../src/engine.ts'
-import { initPart, makeStep, newBeat, preset } from '../src/model.ts'
+import { initPart, makeStep, newBeat, preset, shapes } from '../src/model.ts'
 import { filterSlot } from '../src/modulation.ts'
-import { makeSample, tau, wave } from '../src/sound.ts'
+import { makeSample, tau, wave, waveBank } from '../src/sound.ts'
 import { oscillator, strikeDecay, stringDecay } from '../src/synth.ts'
 import { padWave } from '../src/wavetable.ts'
 
@@ -81,6 +81,23 @@ test('the worklet uses the sounds it is sent and ignores invalid controls', asyn
   assert.equal(node.engine.synths[0].voices.length, 0)
 })
 
+test('every wave sounds as soon as a song selects it', () => {
+  const song = newBeat()
+  initPart(song, 0)
+  song.parts[0].oscs[1].on = false
+  const e = new Engine(song, 16000)
+  const left = new Float32Array(1600)
+  for (let wave = 0; wave < shapes.length; wave++) {
+    const next = structuredClone(song)
+    next.parts[0].oscs[0].wave = wave
+    e.sync(next)
+    e.silence(false, true)
+    e.note(60, 0.8, 'key', Infinity, 0)
+    e.render(left, new Float32Array(1600))
+    assert.ok(Math.max(...left) > 0.001, shapes[wave])
+  }
+})
+
 test('sharing decays between unison voices leaves every struck oscillator bit-identical', () => {
   // The original per-voice formulas.
   function reference(id, phase, position, warp, v, seconds) {
@@ -112,6 +129,7 @@ test('sharing decays between unison voices leaves every struck oscillator bit-id
     return wave(id, phase, position, id === 14 ? 0 : warp)
   }
   for (const id of [0, 8, 9, 10, 12, 13, 14, 15, 16]) {
+    waveBank(id)
     const a = { seed: 8940, velocity: 0.7 },
       b = { ...a }
     for (let i = 0; i < 400; i++) {

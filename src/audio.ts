@@ -6,7 +6,7 @@ import type { Synth } from './synth.ts'
 import type { ExportKind } from './export.ts'
 import type { Ending } from './arrange.ts'
 import renderUrl from './render-worker.ts?worker&url'
-import { makeSample } from './sound.ts'
+import { makeSample, waveBank } from './sound.ts'
 import { padTables } from './wavetable.ts'
 import { type PunchEvent, type Song } from './model.ts'
 
@@ -121,6 +121,7 @@ class Audio {
   private async setup() {
     this.returned = false
     this.sent.clear()
+    this.sentBanks.clear()
     const context = (this.context = new AudioContext({ latencyHint: 'interactive', sampleRate: rate }))
     await context.audioWorklet.addModule(engineUrl)
     if (this.context !== context) return
@@ -217,6 +218,7 @@ class Audio {
   }
   private tables: Float32Array[] = []
   private sent = new Set<number>()
+  private sentBanks = new Set<number>()
   sync(song: Song) {
     this.song = song
     if (!this.node) return
@@ -236,7 +238,17 @@ class Audio {
       this.sent.add(sample)
       sounds[sample] = sampleData(sample)
     }
-    this.node.port.postMessage({ type: 'sync', song, tables: updates, samples: sounds })
+    // The same goes for the wave banks of its oscillators.
+    const banks: Float32Array[] = []
+    for (const { oscs } of song.parts) {
+      for (const { wave } of oscs) {
+        const bank = waveBank(wave)
+        if (!bank || this.sentBanks.has(wave)) continue
+        this.sentBanks.add(wave)
+        banks[wave] = bank
+      }
+    }
+    this.node.port.postMessage({ type: 'sync', song, tables: updates, samples: sounds, banks })
   }
   async decode(blob: Blob) {
     const ready = this.wake(false)

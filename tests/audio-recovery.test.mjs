@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import { preset } from '../src/model.ts'
 import { mediaDuration } from '../src/clip.ts'
+import { sineWave } from '../src/basic.ts'
 
 const flush = () => new Promise((resolve) => setImmediate(resolve))
 
@@ -137,20 +138,30 @@ test('only a clock that is stuck after returning is restarted, then rebuilt', as
   audio.onCapture = undefined
 })
 
-test('each factory sound is sent once, with the first song that uses it', async () => {
+test('each factory sound and wave bank is sent once, with the first song that uses it', async () => {
   audio.send('start')
   await audio.ready
   const { messages } = audio.node
   const ids = (m) => Object.keys(m.samples).map(Number)
+  const bankIds = (m) => new Set(Object.keys(m.banks).map(Number))
   const initial = messages.find((m) => m.type === 'sync')
   assert.ok(ids(initial).length > 0 && ids(initial).length <= 5)
+  // A missing bank would be built in the middle of an audio block.
+  const waves = audio.song.parts.flatMap((part) => part.oscs.map((osc) => osc.wave))
+  assert.ok(waves.some((wave) => wave < sineWave))
+  assert.deepEqual(bankIds(initial), new Set(waves.filter((wave) => wave < sineWave)))
   audio.sync(audio.song)
   assert.deepEqual(ids(messages.at(-1)), [])
+  assert.deepEqual(bankIds(messages.at(-1)), new Set())
   const next = structuredClone(audio.song)
+  const added = [0, 1, 2, 3, 4].find((wave) => !waves.includes(wave))
+  next.parts[1].oscs[1].wave = added
+  next.parts[1].oscs[0].wave = sineWave
   next.tracks[2].sample = 0
   next.tracks[3].sample = 21
   audio.sync(next)
   assert.deepEqual(ids(messages.at(-1)), [0])
+  assert.deepEqual(bankIds(messages.at(-1)), new Set([added]))
 })
 
 test('an import is measured before decoding, and always lets go of its URL', async (t) => {

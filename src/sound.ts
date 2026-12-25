@@ -1,13 +1,39 @@
 import { tone } from './tones.ts'
 import { basicWave, isBasic, sineWave } from './basic.ts'
 import { drum } from './drums.ts'
-import { celloWave, clamp, guitarWave, pianoWave, shapes } from './model.ts'
+import { celloWave, clamp, guitarWave, pianoWave } from './model.ts'
 import { frameCount as count, padSize } from './wavetable.ts'
 
 export const tau = Math.PI * 2
 const sin = Math.sin
+const size = 1024
+const sine = Float32Array.from({ length: size }, (_, i) => sin((tau * i) / size))
+// The strength of harmonic k in the banks that are a stack of plain sines.
+const harmonics = 36
+function harmonic(type: number, k: number, z: number) {
+  switch (type) {
+    case 1:
+      return k > 24 ? 0 : -Math.pow(0.58 + 0.41 * z, k - 1) / k
+    case 9:
+      // A bank of string modes. Scanning towards zero progressively damps the higher harmonics.
+      return k > 24 ? 0 : (sin(k * 1.13) * z ** ((k * k - 1) * 0.023)) / k
+    case 15:
+      // Bridge pickup. Position moves the pickup and changes the number
+      // of upper string modes that survive damping.
+      return k > 32 ? 0 : (sin(k * (0.52 - 0.36 * z)) * Math.exp(-k * (0.24 - 0.213 * z))) / k
+    case 16: {
+      // Two peaks move in opposite directions across a pitched harmonic stack.
+      if (k === 1) return 0.24
+      const lower = (k - 3 - 11 * z) / 1.8
+      const upper = (k - 31 + 14 * z) / 3
+      return 0.38 * Math.exp(-lower * lower) + 0.21 * Math.exp(-upper * upper)
+    }
+    default:
+      return 0
+  }
+}
 // Each surface is periodic along x. The same wave bank drives the display and oscillator.
-function frame(type: number, x: number, z: number) {
+function frame(type: number, x: number, z: number, stack: number) {
   const t = tau * x,
     s = sin(t)
   switch (type) {
@@ -18,11 +44,8 @@ function frame(type: number, x: number, z: number) {
           0.26 * sin(6 * t + z * 9) +
           0.15 * sin(9 * t - z * 5),
       )
-    case 1: {
-      let y = 0
-      for (let i = 1; i <= 24; i++) y -= (sin(i * t) * Math.pow(0.58 + 0.41 * z, i - 1)) / i
-      return y * 0.74
-    }
+    case 1:
+      return stack * 0.74
     case 2:
       return (
         0.58 * s +
@@ -41,12 +64,8 @@ function frame(type: number, x: number, z: number) {
       return Math.tanh(3 * s + 2 * z * sin(4 * t + 2 * z) + 0.35 * sin(t * 7))
     case 8:
       return sin(t + z * 3.2 * sin(3.51 * t))
-    case 9: {
-      // A bank of string modes. Scanning towards zero progressively damps the higher harmonics.
-      let sum = 0
-      for (let k = 1; k <= 24; k++) sum += (sin(k * t) * sin(k * 1.13) * z ** ((k * k - 1) * 0.023)) / k
-      return sum * 0.94
-    }
+    case 9:
+      return stack * 0.94
     case 10:
       return (
         0.57 * s +
@@ -64,26 +83,11 @@ function frame(type: number, x: number, z: number) {
       return 0.73 * s + 0.16 * z * sin(2 * t) + 0.08 * sin(3 * t) + 0.04 * z * sin(7 * t)
     case 14:
       return Math.tanh((1 + z * 0.89) * s)
-    case 15: {
-      // Bridge pickup with a saturating preamp. Position moves the pickup
-      // and changes the number of upper string modes that survive damping.
-      let pickup = 0
-      for (let k = 1; k <= 32; k++) {
-        pickup += (sin(k * t) * sin(k * (0.52 - 0.36 * z)) * Math.exp(-k * (0.24 - 0.213 * z))) / k
-      }
-      return 0.86 * Math.tanh(2.9 * pickup + 0.24 * sin(2 * t) + 0.45 * s)
-    }
-    case 16: {
-      // Two peaks move in opposite directions across a pitched harmonic stack.
-      let sum = 0.24 * s
-      for (let k = 2; k <= 36; k++) {
-        const lower = (k - 3 - 11 * z) / 1.8
-        const upper = (k - 31 + 14 * z) / 3
-        sum +=
-          sin(t * k + 0.4 * (k % 3)) * (0.38 * Math.exp(-lower * lower) + 0.21 * Math.exp(-upper * upper))
-      }
-      return Math.tanh(1.5 * sum)
-    }
+    case 15:
+      // A saturating preamp.
+      return 0.86 * Math.tanh(2.9 * stack + 0.24 * sin(2 * t) + 0.45 * s)
+    case 16:
+      return Math.tanh(1.5 * stack)
     case 17: {
       const triangle = 1 - 4 * Math.abs(x - 0.5)
       const levels = 3 + Math.round(12 * z)
@@ -121,23 +125,38 @@ function frame(type: number, x: number, z: number) {
       )
   }
 }
-const size = 1024
-const waves = shapes.slice(0, sineWave).map((_, type) => {
+function build(type: number) {
   const data = new Float32Array((count + 1) * size)
-  for (let j = 0; j <= count; j++)
-    for (let i = 0; i < size; i++) {
-      const x = i / size
-      data[j * size + i] = frame(type, x, j / count)
+  const stack = new Float64Array(size)
+  for (let j = 0; j <= count; j++) {
+    const z = j / count
+    stack.fill(0)
+    // Every harmonic is the same sine cycle read k times as fast. A cosine is a quarter turn ahead.
+    for (let k = 1; k <= harmonics; k++) {
+      const level = harmonic(type, k, z)
+      if (!level) continue
+      const phase = type === 16 && k > 1 ? 0.4 * (k % 3) : 0
+      const a = level * Math.cos(phase),
+        b = level * sin(phase)
+      for (let i = 0; i < size; i++)
+        stack[i] += a * sine[(k * i) & 1023] + b * sine[(k * i + 256) & 1023]
     }
+    for (let i = 0; i < size; i++) data[j * size + i] = frame(type, i / size, z, stack[i])
+  }
   return data
-})
-const sine = Float32Array.from({ length: size }, (_, i) => sin((tau * i) / size))
+}
+// Build a bank when a song or the page first needs it. That takes longer than an
+// audio block lasts, so "wave" only reads the ones that are already here.
+export const banks: Float32Array[] = []
+export function waveBank(type: number): Float32Array | undefined {
+  return type < sineWave ? (banks[type] ??= build(type)) : undefined
+}
 export function wave(type: number, x: number, z: number, warp: number, table?: Float32Array) {
   if (isBasic(type)) return basicWave(type, x, z, warp)
   x -= Math.floor(x)
   const a = (x * size) | 0
   if (type !== guitarWave) x += warp * 0.19 * sine[(a * 2) & 1023]
-  const bank = table ?? waves[type]
+  const bank = table ?? banks[type]
   if (!bank) return 0
   const width = table ? padSize : size
   const i = Math.floor(x * width) & (width - 1),
