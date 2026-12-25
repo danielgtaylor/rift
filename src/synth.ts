@@ -11,7 +11,7 @@ import {
 } from './model.ts'
 import { Filter } from './filter.ts'
 import { Bow } from './cello.ts'
-import { edge, basicWave, noiseWave, Noise, sineWave } from './basic.ts'
+import { basicWave, fastSine, noiseWave, Noise, sineWave, toTurns, turn } from './basic.ts'
 import { Hammer } from './piano.ts'
 import { Pick, Stack } from './guitar.ts'
 import {
@@ -95,24 +95,14 @@ export function oscillator(
   string: number,
 ) {
   if (id < 8 || id === 10 || id === 11 || id >= 16) return wave(id, phase, position, warp)
-  const t = phase * tau
   switch (id) {
-    case 8:
-      return Math.sin(t + (0.13 + position * 4.6) * strike * Math.sin(t * 3.51))
     case 9:
       return wave(9, phase, position * strike, 0) * string
-    case 12:
-      return Math.sin(t + (0.09 + position * 3.7 * v.velocity) * strike * Math.sin(2 * t))
     case 15: {
       v.seed = (Math.imul(v.seed, 1664525) + 1013904223) | 0
       const pick = (v.seed / 2147483648) * 0.31 * strike
       const tone = position * (0.54 + 0.46 * string)
       return wave(id, phase - 0.052 * strike, tone, warp * 0.15) + pick
-    }
-    case 13: {
-      v.seed = (Math.imul(v.seed, 1664525) + 1013904223) | 0
-      const air = (v.seed / 2147483648) * position * (0.23 + strike)
-      return wave(id, phase, position, warp * 0.064) + air
     }
     default:
       return wave(id, phase, position, 0)
@@ -153,18 +143,21 @@ function addTable(
     next = here + size,
     mask = size - 1,
     bend = warp * 0.19
+  // The top bits of a phase are the point in the bank, the others lie between.
+  const bits = size === 1024 ? 22 : 25,
+    rest = (1 << bits) - 1,
+    scale = 1 / (1 << bits),
+    sway = bend * turn
   for (let u = 0; u < copies; u++) {
-    const step = steps[u],
+    const step = toTurns(steps[u]),
       l = gainL[u],
       r = gainR[u]
-    let phase = phases[first + u]
+    let phase = toTurns(phases[first + u])
     for (let i = 0; i < n; i++) {
-      const x = phase - Math.floor(phase)
-      const at = (x + bend * sine[(((x * 1024) | 0) * 2) & 1023]) * size
-      const whole = Math.floor(at),
-        a = whole & mask,
+      const at = (phase + sway * sine[((phase >>> 22) * 2) & 1023]) | 0
+      const a = at >>> bits,
         b = (a + 1) & mask,
-        f = at - whole
+        f = (at & rest) * scale
       const p = bank[here + a],
         q = bank[next + a]
       const low = p + (bank[here + b] - p) * f
@@ -172,33 +165,71 @@ function addTable(
       const y = (low + (high - low) * blend) * envelope[i]
       sumL[i] += y * l
       sumR[i] += y * r
-      phase += step
+      phase = (phase + step) | 0
     }
-    phases[first + u] = phase
+    phases[first + u] += steps[u] * n
   }
 }
 
 function addSaws(n: number, phases: Float64Array, first: number, copies: number) {
   for (let u = 0; u < copies; u++) {
-    const step = steps[u],
-      l = gainL[u],
+    const l = gainL[u],
       r = gainR[u]
-    let phase = phases[first + u]
     // A saw above half the sample rate stays silent, but keeps its place.
-    if (step >= 0.5) phase += step * n
-    else
+    if (steps[u] < 0.5) {
+      const step = toTurns(steps[u]),
+        speed = 1 / steps[u]
+      let phase = toTurns(phases[first + u])
       for (let i = 0; i < n; i++) {
-        const x = phase - Math.floor(phase)
-        const y = (1 - 2 * x + edge(x, step)) * envelope[i]
+        // Falls from 1 to -1 around the jump at 0, which is smoothed over two
+        // samples (polyBLEP).
+        const x = phase * (1 / turn)
+        let side = 1
+        const near = 1 - Math.abs(x) * speed
+        if (near > 0) side -= near * near
+        const y = ((phase < 0 ? -side : side) - 2 * x) * envelope[i]
         sumL[i] += y * l
         sumR[i] += y * r
-        phase += step
+        phase = (phase + step) | 0
       }
-    phases[first + u] = phase
+    }
+    phases[first + u] += steps[u] * n
   }
 }
 
-// All other sources, one frame and one unison copy at a time.
+// FM Bell and FM Tine: one sine bends the phase of another.
+function addBells(
+  n: number,
+  phases: Float64Array,
+  first: number,
+  copies: number,
+  ratio: number,
+  depth: number,
+  decay: number,
+) {
+  for (let u = 0; u < copies; u++) {
+    const step = toTurns(steps[u]),
+      otherStep = toTurns(steps[u] * ratio),
+      l = gainL[u],
+      r = gainR[u]
+    let phase = toTurns(phases[first + u]),
+      other = toTurns(phases[first + u] * ratio),
+      bend = depth / tau
+    for (let i = 0; i < n; i++) {
+      const x = phase * (1 / turn) + bend * fastSine(other * (1 / turn))
+      const y = fastSine(x - Math.round(x)) * envelope[i]
+      sumL[i] += y * l
+      sumR[i] += y * r
+      phase = (phase + step) | 0
+      other = (other + otherStep) | 0
+      bend *= decay
+    }
+    phases[first + u] += steps[u] * n
+  }
+}
+
+// All other sources. FM and Breath have loops of their own, the rest go one
+// frame and one unison copy at a time.
 function addFrames(
   n: number,
   v: Voice,
@@ -229,6 +260,27 @@ function addFrames(
   const strikeStep = strikeDecay(id, warp, 1 / rate),
     stringStep = stringDecay(id, warp, 1 / rate),
     dropStep = drop && Math.exp(-(32 + warp * 95) / rate)
+  if (id === 8 || id === 12) {
+    const depth = id === 8 ? 0.13 + position * 4.6 : 0.09 + position * 3.7 * v.velocity
+    return addBells(n, v.phases, first, osc.voices, id === 8 ? 3.51 : 2, depth * strike, strikeStep)
+  }
+  if (id === 13) {
+    // Breath is its bank, and air that is new for every copy.
+    const bank = banks[id]
+    if (bank) addTable(n, v.phases, first, osc.voices, bank, 1024, position, warp * 0.064)
+    let { seed } = v
+    for (let i = 0; i < n; i++) {
+      const level = ((position * (0.23 + strike)) / 2147483648) * envelope[i]
+      for (let u = 0; u < osc.voices; u++) {
+        seed = (Math.imul(seed, 1664525) + 1013904223) | 0
+        sumL[i] += seed * level * gainL[u]
+        sumR[i] += seed * level * gainR[u]
+      }
+      strike *= strikeStep
+    }
+    v.seed = seed
+    return
+  }
   for (let i = 0; i < n; i++) {
     for (let u = 0; u < osc.voices; u++) {
       const k = first + u,
@@ -509,6 +561,13 @@ export class Synth {
     const { attack, decay, sustain, release } = this
     let { stage, progress, level } = v
     let i = 0
+    // A held note stays level.
+    if (stage === 2 && v.age + n <= v.gate) {
+      v.level = sustain
+      v.progress = Math.min(1, progress + (2 / rate) * n)
+      for (; i < n; i++) envelope[i] = sustain
+      return n
+    }
     for (; i < n; i++) {
       if (v.age + i >= v.gate && stage !== 3) {
         v.release = level
@@ -568,6 +627,8 @@ export class Synth {
           // Position sets the level of the six saws around the central one.
           const gain = amp * this.levels[o] * (id === jpWave && u !== 3 ? position : 1)
           steps[u] = this.increment[first + u] * v.pitch
+          // Whole-number phases would turn a NaN into 0. Pass it on, so that the engine recovers.
+          sumL[0] += 0 * (steps[u] + warp)
           gainL[u] = gain * (1 - pan) * panL
           gainR[u] = gain * (1 + pan) * panR
         }

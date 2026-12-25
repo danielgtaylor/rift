@@ -3,7 +3,7 @@ import { clamp, type RackSettings, type Effect } from './model.ts'
 import { effectSlots } from './modulation.ts'
 import { fold, Growl } from './resonator.ts'
 import { Glitch } from './glitch.ts'
-import { tau } from './sound.ts'
+import { fastSine, toTurns, turn } from './basic.ts'
 
 const saturate = (x: number) => x / (1 + Math.abs(x))
 // A stereo feedback delay network with a normalized Hadamard mixing matrix.
@@ -219,14 +219,21 @@ export class Rack {
   private classicChorus(L: Float64Array, R: Float64Array, n: number, { mix, a, b }: Effect) {
     const { rate, chorus: line } = this,
       size = line.length,
-      phaseStep = (0.15 + 3 * a) / rate
-    let head = this.frame % size
+      phaseStep = (0.15 + 3 * a) / rate,
+      step = toTurns(phaseStep),
+      depth = rate * b * 0.008,
+      // Half a frame more, so that cutting off the fraction rounds the delay.
+      centerL = rate * 0.016 + 0.5,
+      centerR = rate * 0.019 + 0.5
+    let head = this.frame % size,
+      phase = toTurns(this.chorusPhase)
+    this.chorusPhase += phaseStep * n
     for (let i = 0; i < n; i++) {
-      this.chorusPhase += phaseStep
-      const wobble = Math.sin(tau * this.chorusPhase) * b * 0.008
+      phase = (phase + step) | 0
+      const wobble = fastSine(phase * (1 / turn)) * depth
       line[head] = (L[i] + R[i]) * 0.5
-      const dl = Math.round(rate * (0.016 + wobble)),
-        dr = Math.round(rate * (0.019 - wobble))
+      const dl = (centerL + wobble) | 0,
+        dr = (centerR - wobble) | 0
       if (this.chorusAge >= dl) L[i] += mix * line[head < dl ? head - dl + size : head - dl]
       if (this.chorusAge >= dr) R[i] += mix * line[head < dr ? head - dr + size : head - dr]
       this.chorusAge++

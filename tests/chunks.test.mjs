@@ -14,7 +14,7 @@ import {
   newBeat,
   pianoWave,
 } from '../src/model.ts'
-import { morphWave, noiseWave, pulseWave, sineWave } from '../src/basic.ts'
+import { morphWave, noiseWave, pulseWave, sineWave, toTurns, turn } from '../src/basic.ts'
 
 const rate = 16000
 
@@ -142,11 +142,11 @@ test('every kind of wave and effect sounds the same in chunks as one frame at a 
 })
 
 const plainWaves = [0, 1, 7, 10, 11, 16, 17, 19]
-function hold(id) {
+function hold(id, position = 0.37) {
   const song = newBeat()
   initPart(song, 0)
   const part = song.parts[0]
-  Object.assign(part.oscs[0], { wave: id, position: 0.37, warp: 0.6, voices: 1 })
+  Object.assign(part.oscs[0], { wave: id, position, warp: 0.6, voices: 1 })
   part.filter.on = false
   part.env.sustain = 1
   const synth = new Synth(rate)
@@ -168,10 +168,44 @@ test('a held note plays exactly the wave the editor draws', () => {
     render()
     assert.ok(Math.max(...left.map(Math.abs)) > 0.01, id + ' is silent')
     left.forEach((y, i) => {
-      const x = phase + i * synth.increment[0] * voice.pitch
+      // Phases are rounded to 32 bits within a chunk.
+      const x = (toTurns(phase) + i * toTurns(synth.increment[0] * voice.pitch)) / turn
       const drawn = wave(id, x, synth.positions[0], synth.warp[0])
-      assert.ok(Math.abs(y - gain * drawn) < 1e-9, id + ' at ' + i)
+      assert.ok(Math.abs(y - gain * drawn) < 1e-7, id + ' at ' + i)
     })
+  }
+})
+
+test('FM Bell and FM Tine follow their formula from the strike on', () => {
+  const formulas = {
+    8: (t, s) => Math.sin(t + (0.13 + 4.6) * Math.exp(-s * (1.5 + 0.6 * 7)) * Math.sin(t * 3.51)),
+    12: (t, s) => Math.sin(t + (0.09 + 3.7) * Math.exp(-s * (5 + 0.6 * 17)) * Math.sin(2 * t)),
+  }
+  for (const id of [8, 12]) {
+    const { synth, left, render } = hold(id, 1)
+    const [voice] = synth.voices
+    const gain = 0.23 * synth.levels[0] * synth.volL
+    for (let chunk = 0; chunk < 200; chunk++) {
+      const { age } = voice
+      render()
+      left.forEach((y, i) => {
+        const t = 2 * Math.PI * (age + i) * synth.increment[0] * voice.pitch
+        assert.ok(Math.abs(y - gain * formulas[id](t, (age + i) / rate)) < 1e-6, id + ' at ' + (age + i))
+      })
+    }
+  }
+})
+
+test('rounded phases never add up to a drift', () => {
+  for (const id of [0, 8, jpWave]) {
+    waveBank(id)
+    const { synth, render } = hold(id)
+    const [voice] = synth.voices
+    const { age } = voice,
+      [phase] = voice.phases
+    for (let i = 0; i < 10000; i++) render()
+    const exact = phase + (voice.age - age) * synth.increment[0] * voice.pitch
+    assert.ok(Math.abs(voice.phases[0] - exact) < 1e-8, id + ' drifted')
   }
 })
 

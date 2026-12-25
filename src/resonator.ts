@@ -1,3 +1,5 @@
+import { fastSine, fastTanh } from './basic.ts'
+
 // State-variable bandpass with unity gain at its center frequency.
 // Shared coefficients let a stereo pair sweep without detuning either side.
 export class Band {
@@ -32,7 +34,8 @@ export class Band {
 
 // Soft-limit the input to a sine folder to bound the number of folds on loud material.
 export function fold(x: number, amount: number) {
-  return Math.sin((x * (1.7 + 12 * amount)) / (1 + Math.abs(x)))
+  const turns = (x * (1.7 + 12 * amount)) / (2 * Math.PI * (1 + Math.abs(x)))
+  return fastSine(turns - Math.round(turns))
 }
 
 export class Growl {
@@ -53,7 +56,7 @@ export class Growl {
       b = fold(r * 2, drive)
     this.low.process(a, b)
     this.high.process(a, b)
-    this.left = l * 0.46 + 0.41 * Math.tanh(a * 0.33 + this.low.left * 4 + this.high.left * 3)
-    this.right = r * 0.46 + 0.41 * Math.tanh(b * 0.33 + this.low.right * 4 + this.high.right * 3)
+    this.left = l * 0.46 + 0.41 * fastTanh(a * 0.33 + this.low.left * 4 + this.high.left * 3)
+    this.right = r * 0.46 + 0.41 * fastTanh(b * 0.33 + this.low.right * 4 + this.high.right * 3)
   }
 }

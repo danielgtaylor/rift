@@ -2,8 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Engine } from '../src/engine.ts'
 import { initPart, makeStep, newBeat, preset, shapes } from '../src/model.ts'
-import { filterSlot } from '../src/modulation.ts'
-import { makeSample, tau, wave, waveBank } from '../src/sound.ts'
+import { filterSlot, pitchSlot } from '../src/modulation.ts'
+import { makeSample, wave, waveBank } from '../src/sound.ts'
 import { oscillator, strikeDecay, stringDecay } from '../src/synth.ts'
 import { padWave } from '../src/wavetable.ts'
 
@@ -101,25 +101,12 @@ test('every wave sounds as soon as a song selects it', () => {
 test('sharing decays between unison voices leaves every struck oscillator bit-identical', () => {
   // The original per-voice formulas.
   function reference(id, phase, position, warp, v, seconds) {
-    const t = phase * tau
     const random = () => (v.seed = (Math.imul(v.seed, 1664525) + 1013904223) | 0) / 2147483648
-    if (id === 8)
-      return Math.sin(
-        t + (0.13 + position * 4.6) * Math.exp(-seconds * (1.5 + warp * 7)) * Math.sin(t * 3.51),
-      )
     if (id === 9)
       return (
         wave(9, phase, position * Math.exp(-seconds * (2 + warp * 17)), 0) *
         Math.exp(-seconds * (0.71 + warp * 3))
       )
-    if (id === 12)
-      return Math.sin(
-        t + (0.09 + position * 3.7 * v.velocity) * Math.exp(-seconds * (5 + warp * 17)) * Math.sin(2 * t),
-      )
-    if (id === 13) {
-      const air = random() * position * (0.23 + Math.exp(-seconds * 34))
-      return wave(id, phase, position, warp * 0.064) + air
-    }
     if (id === 15) {
       const attack = Math.exp(-seconds * 132)
       const pick = random() * 0.31 * attack
@@ -128,7 +115,7 @@ test('sharing decays between unison voices leaves every struck oscillator bit-id
     }
     return wave(id, phase, position, id === 14 ? 0 : warp)
   }
-  for (const id of [0, 8, 9, 10, 12, 13, 14, 15, 16]) {
+  for (const id of [0, 9, 10, 14, 15, 16]) {
     waveBank(id)
     const a = { seed: 8940, velocity: 0.7 },
       b = { ...a }
@@ -287,6 +274,35 @@ test('an invalid number costs one silent block, then notes and the beat carry on
     assert.ok(after.every(Number.isFinite), String(spoil))
     assert.ok(after.some((v) => Math.abs(v) > 0.001), String(spoil))
     assert.ok(e.playing && e.step !== step)
+  }
+})
+
+// Phases are whole numbers within a chunk, and a NaN would turn into 0 there.
+test('an invalid pitch or warp never stays in the voices', () => {
+  const warpSlot = 1
+  for (const id of [0, 8, 13, 16, 29]) {
+    waveBank(id)
+    for (const slot of [undefined, pitchSlot, warpSlot]) {
+      const song = newBeat()
+      initPart(song, 0)
+      const [part] = song.parts
+      part.oscs[0].wave = id
+      part.oscs[1].on = false
+      if (slot !== undefined) Object.assign(part.lfos[0], { on: true, routes: [{ slot, amount: 0.001 }] })
+      const e = new Engine(song, rate)
+      const { output } = e.synths[0].modulation
+      e.note(60, 0.9, 'key')
+      render(e, 1024)
+      if (slot === undefined) e.bend = NaN
+      else output.fill(NaN)
+      render(e, 1024)
+      const name = `${shapes[id]}, ${slot === undefined ? 'bend' : 'slot ' + slot}`
+      assert.ok(Number.isFinite(e.bend) && output.every(Number.isFinite), name)
+      e.off('key')
+      render(e, rate)
+      e.note(64, 0.9, 'next')
+      assert.ok(render(e, 4000).some((v) => Math.abs(v) > 0.001), name)
+    }
   }
 })
 

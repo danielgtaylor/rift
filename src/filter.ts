@@ -1,3 +1,5 @@
+import { fastTanh } from './basic.ts'
+
 // Topology-preserving state-variable filter. Each part owns its own stereo history.
 export class Filter {
   i1 = 0
@@ -12,7 +14,7 @@ export class Filter {
       second = warm ? 1 / (1 + g * (g + 1.25)) : a
     let { i1, i2, i3, i4 } = this
     for (let i = 0; i < n; i++) {
-      const input = warm ? Math.tanh(x[i] * drive * 1.25) : x[i] * drive
+      const input = warm ? fastTanh(x[i] * drive * 1.25) : x[i] * drive
       const band = a * (i1 + g * (input - i2)),
         low = i2 + g * band
       i1 = 2 * band - i1
@@ -38,14 +40,16 @@ export class Filter {
   private ladder(x: Float64Array, n: number, drive: number, g: number, feedback: number, acid: boolean) {
     const a = g / (1 + g)
     const b = 1 - a
-    const loop = a * a * a * (acid ? 1 : a)
+    const whole = 1 / (1 + feedback * a * a * a * (acid ? 1 : a)),
+      lift = drive * whole,
+      back = feedback * b * whole
     const gain = 1 + feedback * (acid ? 0.54 : 0.37)
     let { i1, i2, i3, i4 } = this
     for (let i = 0; i < n; i++) {
       let state = (i1 * a + i2) * a + i3
       if (!acid) state = state * a + i4
-      const input = (x[i] * drive - feedback * state * b) / (1 + feedback * loop)
-      let out = Math.tanh(input) * a + i1 * b
+      const input = x[i] * lift - state * back
+      let out = fastTanh(input) * a + i1 * b
       i1 = 2 * out - i1
       out = a * out + i2 * b
       i2 = 2 * out - i2

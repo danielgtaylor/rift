@@ -15,7 +15,7 @@ export const holdSamples = (hold: number) => 1 + Math.round(63 * hold * hold)
 
 // Smooth each discontinuity over two samples (polyBLEP). A zero step gives
 // the ideal shape for the editor. Audio uses the actual detuned phase step.
-export function edge(x: number, step: number) {
+function edge(x: number, step: number) {
   if (x < step) return -((1 - x / step) ** 2)
   if (x > 1 - step) return (1 + (x - 1) / step) ** 2
   return 0
@@ -54,6 +54,30 @@ export function basicWave(id: number, phase: number, position: number, warp: num
   const saw = 1 - 2 * x + edge(x, step)
   if (scan < 2) return (2 - scan) * triangle(x) + (scan - 1) * saw
   return (3 - scan) * saw + (scan - 2) * warpPulse(cycle, 0.5, step, warp)
+}
+
+// Within a chunk, phases are 32-bit integers. They wrap by themselves, and their
+// top bits are the place in a table. Every chunk starts from the exact phase, so
+// the rounding never adds up.
+export const turn = 2 ** 32
+export const toTurns = (phase: number) => ((phase - Math.floor(phase)) * turn) | 0
+// The sine of -0.5 to 0.5 turns, within 1e-8.
+export function fastSine(x: number) {
+  if (x > 0.25) x = 0.5 - x
+  else if (x < -0.25) x = -0.5 - x
+  const q = x * x
+  return (
+    x *
+    ((((39.535803992551976 * q - 76.54965545633958) * q + 81.6009981292214) * q - 41.34165492827367) * q +
+      6.283185159606627)
+  )
+}
+// Math.tanh within 0.0001. This ratio of polynomials reaches 1 at 4.97.
+export function fastTanh(x: number) {
+  if (x > 4.97) x = 4.97
+  else if (x < -4.97) x = -4.97
+  const q = x * x
+  return (x * (((q + 378) * q + 17325) * q + 135135)) / (((28 * q + 3150) * q + 62370) * q + 135135)
 }
 
 // Seven parallel one-pole low passes, four times farther up the spectrum

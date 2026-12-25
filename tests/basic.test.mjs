@@ -1,6 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { basicWave, sineWave, triangleWave, sawWave, squareWave, pulseWave, morphWave, noiseWave } from '../src/basic.ts'
+import {
+  basicWave,
+  fastSine,
+  fastTanh,
+  sineWave,
+  triangleWave,
+  sawWave,
+  squareWave,
+  pulseWave,
+  morphWave,
+  noiseWave,
+} from '../src/basic.ts'
 import { hasEffects, initPart, preset, shapes } from '../src/model.ts'
 import { Synth } from '../src/synth.ts'
 
@@ -34,6 +45,12 @@ test('Basic Morph reaches each clean shape and a narrow pulse stays centered', (
     dc += basicWave(pulseWave, x, 0.3, 0, 1 / 512)
   }
   assert.ok(Math.abs(dc) < 1e-9)
+})
+
+test('the fast sine and tanh stay close to the real ones', () => {
+  for (let x = -0.5; x <= 0.5; x += 0.0007) assert.ok(Math.abs(fastSine(x) - Math.sin(2 * Math.PI * x)) < 1e-8)
+  for (let x = -12; x <= 12; x += 0.003) assert.ok(Math.abs(fastTanh(x) - Math.tanh(x)) < 1e-4)
+  assert.ok(Math.abs(fastTanh(1e9) - 1) < 1e-4)
 })
 
 test('Noise goes from white to pink without using the synth filter or looping a pitched table', () => {
