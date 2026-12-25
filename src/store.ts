@@ -278,6 +278,17 @@ function storageWorks() {
   s.storageWarning = ''
   notify()
 }
+// A browser short of space may clear the offline copy of Rift and any saved
+// work. Ask it once per visit to keep them, but only after somebody has made
+// something. Safari and Chrome decide without a prompt.
+let kept = confirmsSave
+function keepStorage() {
+  if (kept) return
+  kept = true
+  try {
+    void navigator.storage?.persist?.().catch(() => {})
+  } catch {}
+}
 let saveTurn = 0
 let savedTurn = 0
 function saveCurrent() {
@@ -299,6 +310,7 @@ function saveCurrent() {
       savedTurn = turn
       autosaveFailed = false
       storageWorks()
+      if (s.dirty) keepStorage()
       try {
         sessionStorage.setItem(branchKey, String(sessions.key))
       } catch {}
@@ -440,6 +452,7 @@ export async function save(name: string) {
     // A project can appear in another tab while this dialog is open. Only
     // overwrite if the button actually offered to do so.
     await db((x) => (overwrite ? x.put(saved, key) : x.add(saved, key)))
+    keepStorage()
     for (const item of [...past, ...future]) {
       if (item.project === session) {
         item.song.name = key

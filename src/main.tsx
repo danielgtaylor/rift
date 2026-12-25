@@ -942,7 +942,8 @@ if (import.meta.env.MODE === 'tablet' && !nativeShare) {
   } else if ('serviceWorker' in navigator) {
     watchOffline('./offline.js', (status) => {
       s.offlineReady = status === 'ready'
-      if (status === 'unavailable') toast('Offline storage unavailable')
+      if (status === 'unavailable')
+        toast('Not ready for offline play yet · Reload Rift while online', undefined, 8000)
       else notify()
     })
   }
