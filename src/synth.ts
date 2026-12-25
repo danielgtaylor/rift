@@ -318,9 +318,8 @@ export class Synth {
   // memory. A normal key-up still uses the instrument's release envelope.
   clearTail() {
     this.voices.length = 0
-    const { left, right } = this
-    left.i1 = left.i2 = left.i3 = left.i4 = 0
-    right.i1 = right.i2 = right.i3 = right.i4 = 0
+    this.left.reset()
+    this.right.reset()
     this.ampTail = 0
     this.ampTrace.fill(0)
     for (const amp of this.amps) amp.reset()
@@ -603,9 +602,18 @@ export class Synth {
     v.level = level
     return i
   }
+  // Nothing sounds until the next note. The controls have to keep moving, as
+  // that note starts from wherever they are.
+  get idle() {
+    return !this.voices.length && this.ampTail <= 0 && this.left.still && this.right.still
+  }
   // Fill L and R with the next n frames, at most one chunk. The caller makes
   // sure that no note starts and no control moves in between.
   render(L: Float64Array, R: Float64Array, n: number, p: Patch, rate: number) {
+    if (this.idle) {
+      for (let i = 0; i < n; i++) L[i] = R[i] = 0
+      return
+    }
     for (let i = 0; i < n; i++) sumL[i] = sumR[i] = stringsL[i] = stringsR[i] = 0
     for (let j = this.voices.length - 1; j >= 0; j--) {
       const v = this.voices[j]
@@ -659,6 +667,9 @@ export class Synth {
     if (on) {
       this.left.process(sumL, n, this.drive, this.g, this.k, this.coefficient, type)
       this.right.process(sumR, n, this.drive, this.g, this.k, this.coefficient, type)
+    } else {
+      this.left.reset()
+      this.right.reset()
     }
     for (let i = 0; i < n; i++) {
       const l = sumL[i],

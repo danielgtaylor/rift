@@ -4,6 +4,9 @@ import type { PressureCurve } from './model.ts'
 // So sound is rendered in chunks of at most this many frames.
 export const chunkFrames = 16
 
+// -120 dB. Once everything stays below this, there is nothing left to work out.
+export const inaudible = 1e-6
+
 // Control slots are shared by the renderer, the routing menu and the audio engine.
 // Keep the order stable for saved projects.
 export const destinations = [

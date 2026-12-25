@@ -1,4 +1,5 @@
 import { fastTanh } from './basic.ts'
+import { inaudible } from './modulation.ts'
 
 // Topology-preserving state-variable filter. Each part owns its own stereo history.
 export class Filter {
@@ -6,6 +7,13 @@ export class Filter {
   i2 = 0
   i3 = 0
   i4 = 0
+  reset() {
+    this.i1 = this.i2 = this.i3 = this.i4 = 0
+  }
+  // Whether it has finished ringing.
+  get still() {
+    return Math.abs(this.i1) + Math.abs(this.i2) + Math.abs(this.i3) + Math.abs(this.i4) <= inaudible
+  }
   // Filter n frames in place. The settings hold still for all of them.
   process(x: Float64Array, n: number, drive: number, g: number, k: number, a: number, type: number) {
     if (type >= 6) return this.ladder(x, n, drive, g, k, type === 6)
@@ -13,6 +21,8 @@ export class Filter {
       steep = type === 1 || warm,
       second = warm ? 1 / (1 + g * (g + 1.25)) : a
     let { i1, i2, i3, i4 } = this
+    // Only the steep types use the second stage. Another type must not keep its last state forever.
+    if (!steep) i3 = i4 = 0
     for (let i = 0; i < n; i++) {
       const input = warm ? fastTanh(x[i] * drive * 1.25) : x[i] * drive
       const band = a * (i1 + g * (input - i2)),
@@ -45,6 +55,7 @@ export class Filter {
       back = feedback * b * whole
     const gain = 1 + feedback * (acid ? 0.54 : 0.37)
     let { i1, i2, i3, i4 } = this
+    if (acid) i4 = 0
     for (let i = 0; i < n; i++) {
       let state = (i1 * a + i2) * a + i3
       if (!acid) state = state * a + i4

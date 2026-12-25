@@ -82,6 +82,10 @@ export class Punch {
     this.l = new Float32Array(rate * 3)
     this.r = new Float32Array(rate * 3)
   }
+  // Frames of the mix it keeps to play with.
+  get memory() {
+    return this.l.length
+  }
   reset() {
     this.valid = 0
     this.l.fill(0)

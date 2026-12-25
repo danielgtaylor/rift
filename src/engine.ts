@@ -732,6 +732,41 @@ export class Engine {
       }
     }
   }
+  // Whether nothing sounds, echoes or is about to start by itself. The arp of a
+  // paused step waits for the transport.
+  get resting() {
+    return (
+      !this.playing &&
+      !this.leadIn &&
+      !this.hits.length &&
+      this.click <= 0.0001 &&
+      this.output.silent &&
+      Number.isFinite(this.beat + this.gain) &&
+      this.runs.every((run) => run.cell) &&
+      this.synths.every((synth) => synth.idle) &&
+      this.active.every((t) => this.racks[t]!.asleep(this.song.bpm))
+    )
+  }
+  // Write silence. Only the clock and the controls keep moving, so that the
+  // next note and the display find them where they would have been.
+  private rest(left: Float32Array, right: Float32Array, stems?: Float32Array[], capture?: Float32Array) {
+    const s = this.song,
+      n = left.length,
+      beatStep = s.bpm / (60 * this.rate)
+    left.fill(0)
+    right.fill(0)
+    if (stems) for (const stem of stems) stem.fill(0, 0, 2 * n)
+    capture?.fill(0, 0, 2 * n)
+    this.gain = s.volume * 1.42
+    for (let i = 0; i < n; i += chunkFrames) {
+      const length = Math.min(chunkFrames, n - i)
+      this.control()
+      for (const t of this.active) this.racks[t]!.skip(length, s.tracks[t].rack, s.bpm, this.beat, beatStep)
+      // Add up as render() does. The rounding decides on which frame a beat falls.
+      for (let j = 0; j < length; j++) this.beat += beatStep
+    }
+    return capture ? 2 * n : 0
+  }
   // Sound is worked out in chunks. One ends wherever something is due or the
   // controls move, so each note still starts and stops on its exact frame.
   // Only the export worker requests interleaved, post-insert stereo tracks.
@@ -739,6 +774,8 @@ export class Engine {
     const s = this.song,
       { mixL, mixR } = this,
       beatStep = s.bpm / (60 * this.rate)
+    // Anything that ends a rest arrives between two calls.
+    if (this.resting) return this.rest(left, right, stems, capture)
     let captured = 0
     for (let frame = 0; frame < left.length; ) {
       this.cue(frame)

@@ -1,9 +1,17 @@
 import { Punch } from './punch.ts'
 import { clamp, type RackSettings, type Effect } from './model.ts'
-import { effectSlots } from './modulation.ts'
+import { effectSlots, inaudible } from './modulation.ts'
 import { fold, Growl } from './resonator.ts'
 import { Glitch } from './glitch.ts'
 import { fastSine, toTurns, turn } from './basic.ts'
+
+// Whether anything can be heard in n frames. An invalid number counts, so
+// that it still reaches the output and gets noticed.
+function audible(L: Float64Array, R: Float64Array, n: number) {
+  for (let i = 0; i < n; i++)
+    if (!(Math.abs(L[i]) <= inaudible && Math.abs(R[i]) <= inaudible)) return true
+  return false
+}
 
 const saturate = (x: number) => x / (1 + Math.abs(x))
 // A stereo feedback delay network with a normalized Hadamard mixing matrix.
@@ -17,6 +25,10 @@ class Room {
   reset() {
     this.taps.fill(0)
     for (const buffer of this.buffers) buffer.fill(0)
+  }
+  get audible() {
+    const [a, b, c, d] = this.taps
+    return !(Math.abs(a) + Math.abs(b) + Math.abs(c) + Math.abs(d) <= inaudible)
   }
   // Add the room to n frames in place.
   process(L: Float64Array, R: Float64Array, n: number, size: number, damp: number, mix: number) {
@@ -97,11 +109,15 @@ export class Rack {
   delayAge = 0
   chorusAge = 0
   roomActive = false
+  // Frames of silence that went through since the last sound.
+  private silence = 0
   constructor(rate: number) {
     this.rate = rate
   }
   // Allocate history only for enabled effects, on settings changes.
   prepare(settings: RackSettings) {
+    // Whatever was switched on or off has to run for that to take hold.
+    this.silence = 0
     const fx = settings.fx
     if (!this.effects.length) this.effects = fx.map((f) => ({ ...f }))
     if (settings.bypass) return
@@ -120,6 +136,31 @@ export class Rack {
     this.room?.reset()
     this.roomActive = false
     this.lpf = this.rpf = 0
+    this.silence = 0
+  }
+  private delayFrames(bpm: number) {
+    const { a } = this.effects[2]
+    // Safari counts frames much faster once it knows that they are integers.
+    return Math.round((60 / bpm) * this.rate * (a === 3 ? 0.75 : 2 ** (2 - a))) | 0
+  }
+  // Whether the silence outlasts what the effects remember. That adds up, as
+  // Glitch can replay the last echo of the delay: up to two seconds for Glitch,
+  // one echo for the delay and less than a tenth of a second for all the others.
+  asleep(bpm: number) {
+    const { effects, rate, silence } = this
+    return silence > rate * (effects[4].on ? 2.1 : 0.1) + (effects[2].on ? this.delayFrames(bpm) : 0)
+  }
+  // Pass n silent frames. Only the chorus sweep and Glitch, which follow a
+  // clock of their own, move on just as they would with sound.
+  skip(n: number, s: RackSettings, bpm: number, beat: number, beatStep: number) {
+    const { 1: chorus, 4: glitch } = this.effects
+    if (chorus.on) this.chorusPhase = (this.chorusPhase + this.chorusStep(chorus, s.chorusMode) * n) % 1
+    if (glitch.on)
+      for (let i = 0, at = beat; i < n; i++, at += beatStep)
+        this.glitch!.process(0, 0, at, bpm, glitch, s.glitchMode ?? 'Remix', s.gateSteps)
+    // The delay line stands still. A longer delay must not find what was
+    // played before the silence in there.
+    this.delayAge = Math.min(this.delayAge, this.silence)
   }
   // Run n frames through the chain in place, one effect after another.
   process(
@@ -132,6 +173,8 @@ export class Rack {
     beatStep: number,
   ) {
     const { effects } = this
+    const sound = audible(L, R, n)
+    if (!sound && this.asleep(bpm)) return this.skip(n, s, bpm, beat, beatStep)
     // Only read samples written since enabling the effect. No need to clear
     // five seconds of stereo delay memory on the audio thread at a toggle.
     if (s.bypass || !effects[1].on) this.chorusAge = 0
@@ -147,7 +190,7 @@ export class Rack {
         if (!fx.on) continue
         if (id === 0) this.distort(L, R, n, fx, s.driveMode)
         else if (id === 1) {
-          if (s.chorusMode && s.chorusMode !== 'Classic') this.juno(L, R, n, fx, s.chorusMode === 'Juno II')
+          if (s.chorusMode && s.chorusMode !== 'Classic') this.juno(L, R, n, fx, s.chorusMode)
           else this.classicChorus(L, R, n, fx)
         } else if (id === 2) this.delay(L, R, n, fx, bpm)
         else if (id === 3) {
@@ -162,6 +205,10 @@ export class Rack {
           }
         }
       }
+    // Look for echoes inside the delay and the room. A low mix or a closed gate
+    // can hide them from the output for a while.
+    const ringing = (this.delayAge > 0 && this.echoing) || (this.roomActive && this.room!.audible)
+    this.silence = sound || ringing ? 0 : this.silence + n
     this.frame += n
   }
   private distort(
@@ -196,13 +243,19 @@ export class Rack {
     this.lpf = lpf
     this.rpf = rpf
   }
+  // Phase of the sweep per frame.
+  private chorusStep({ a }: Effect, mode: RackSettings['chorusMode']) {
+    const hz = mode && mode !== 'Classic' ? (mode === 'Juno II' ? 1.05 : 0.43) * (0.5 + a * 2) : 0.15 + 3 * a
+    return hz / this.rate
+  }
   // A short, dark delay with opposed triangle sweeps. Mode II sweeps faster
   // and less deeply than mode I.
-  private juno(L: Float64Array, R: Float64Array, n: number, { mix, a, b }: Effect, fast: boolean) {
+  private juno(L: Float64Array, R: Float64Array, n: number, fx: Effect, mode: 'Juno I' | 'Juno II') {
     const { rate, chorus: line } = this,
+      { mix, b } = fx,
       size = line.length,
-      phaseStep = ((fast ? 1.05 : 0.43) * (0.5 + a * 2)) / rate,
-      depth = b * (fast ? 0.002 : 0.0035)
+      phaseStep = this.chorusStep(fx, mode),
+      depth = b * (mode === 'Juno II' ? 0.002 : 0.0035)
     let head = this.frame % size
     for (let i = 0; i < n; i++) {
       this.chorusPhase = (this.chorusPhase + phaseStep) % 1
@@ -216,10 +269,11 @@ export class Rack {
       if (++head === size) head = 0
     }
   }
-  private classicChorus(L: Float64Array, R: Float64Array, n: number, { mix, a, b }: Effect) {
+  private classicChorus(L: Float64Array, R: Float64Array, n: number, fx: Effect) {
     const { rate, chorus: line } = this,
+      { mix, b } = fx,
       size = line.length,
-      phaseStep = (0.15 + 3 * a) / rate,
+      phaseStep = this.chorusStep(fx, 'Classic'),
       step = toTurns(phaseStep),
       depth = rate * b * 0.008,
       // Half a frame more, so that cutting off the fraction rounds the delay.
@@ -240,10 +294,16 @@ export class Rack {
       if (++head === size) head = 0
     }
   }
-  private delay(L: Float64Array, R: Float64Array, n: number, { mix, a, b }: Effect, bpm: number) {
+  // Looks at one frame per chunk. That finds any echo while it goes round.
+  private get echoing() {
+    const { delayL, delayR } = this,
+      head = this.frame % delayL.length
+    return !(Math.abs(delayL[head]) + Math.abs(delayR[head]) <= inaudible)
+  }
+  private delay(L: Float64Array, R: Float64Array, n: number, { mix, b }: Effect, bpm: number) {
     const { delayL, delayR } = this,
       size = delayL.length,
-      length = Math.round((60 / bpm) * this.rate * (a === 3 ? 0.75 : 2 ** (2 - a))),
+      length = this.delayFrames(bpm),
       feedback = b * 0.88
     let head = this.frame % size,
       tap = (head + size - length) % size
@@ -272,13 +332,19 @@ export class Output {
   prior = -1
   fromL = 0
   fromR = 0
+  private silence = 0
   constructor(rate: number) {
     this.punch = new Punch(rate)
+  }
+  // Whether all that a Punch gesture could still replay is silent.
+  get silent() {
+    return this.punch.index === -1 && this.silence > this.punch.memory
   }
   reset() {
     this.left = this.right = 0
     this.punch.reset()
     this.dcL = this.dcR = this.fromL = this.fromR = 0
+    this.silence = 0
   }
   // Finish n frames in place. An effect is only ever switched between chunks.
   process(L: Float64Array, R: Float64Array, n: number, bpm: number) {
@@ -305,5 +371,6 @@ export class Output {
     this.transition = transition
     this.left = L[n - 1]
     this.right = R[n - 1]
+    this.silence = punch.index !== -1 || audible(L, R, n) ? 0 : this.silence + n
   }
 }
