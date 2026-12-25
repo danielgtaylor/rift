@@ -139,6 +139,7 @@ export function Keyboard({ octaves = touch ? 2 : 3, controls }: { octaves?: numb
   const pitched = playsNotes(instrument)
   const pitches = step && playsNotes(instrument, step) ? step.notes : []
   const piano = useRef<HTMLDivElement>(null)
+  const refresh = useRef(() => {})
   useEffect(() => {
     if (!piano.current) return
     let frame = 0,
@@ -148,8 +149,10 @@ export function Keyboard({ octaves = touch ? 2 : 3, controls }: { octaves?: numb
     let lastX = NaN,
       lastY = NaN
     function tick() {
-      frame = requestAnimationFrame(tick)
+      frame = 0
       if (!piano.current) return
+      // Fingers and tilt move between reports from the engine.
+      if (s.keys.size || tilt.status === 'on' || tilt.status === 'waiting') wake()
       if (tilt.status === 'on') {
         const x = pitched && tilt.range ? tilt.x : 0,
           y = tilt.velocity ? tilt.y : 0
@@ -196,9 +199,21 @@ export function Keyboard({ octaves = touch ? 2 : 3, controls }: { octaves?: numb
         keys[i].classList.toggle('latched', audio.visual.held[track]?.includes(i + offset) ?? false)
       }
     }
+    const wake = () => {
+      frame ||= requestAnimationFrame(tick)
+    }
+    refresh.current = () => {
+      previous = undefined
+      wake()
+    }
     tick()
-    return () => cancelAnimationFrame(frame)
+    const stop = audio.subscribeVisual(wake)
+    return () => {
+      stop()
+      cancelAnimationFrame(frame)
+    }
   }, [offset, track, octaves, pitched])
+  useEffect(() => refresh.current())
   let white = 0
   const whiteCount = octaves * 7 + 1
   const keys = Array.from({ length: octaves * 12 + 1 }, (_, i) => {

@@ -2,6 +2,7 @@ import { useEffect, useReducer } from 'react'
 import { Smartphone } from 'lucide-react'
 import { tilt } from './motion.ts'
 import { MenuSelect } from './controls.tsx'
+import { notify } from './store.ts'
 
 const ranges = [0, 2, 7, 12]
 export function TiltSettings() {
@@ -14,6 +15,8 @@ export function TiltSettings() {
     }
   }, [])
   const state = tilt.status
+  // The keyboard marks the tilt once it is on.
+  useEffect(notify, [state])
   const enabled = state === 'on' || state === 'waiting'
   return (
     <section className="tilt-settings">

@@ -166,12 +166,7 @@ function SampleGraph() {
   const [previewing, setPreviewing] = useState(false)
   const heads = useRef<(HTMLElement | null)[]>([])
   useEffect(() => {
-    let frame = 0,
-      previous: typeof audio.visual | undefined
-    const tick = () => {
-      frame = requestAnimationFrame(tick)
-      if (previous === audio.visual) return
-      previous = audio.visual
+    const update = () => {
       const playing = audio.visual.heads.filter((h) => h.track === s.slot)
       setPreviewing(playing.some((h) => h.preview))
       heads.current.forEach((el, i) => {
@@ -179,9 +174,9 @@ function SampleGraph() {
         if (el) el.style.left = hit ? pctExact(hit.position) : '-4px'
       })
     }
-    tick()
-    return () => cancelAnimationFrame(frame)
-  }, [])
+    update()
+    return audio.subscribeVisual(update)
+  })
   const data = sampleData(t.sample)
   const reset = () =>
     edit(() => {
@@ -876,7 +871,6 @@ const effects = [
 function GlitchReadout() {
   const ref = useRef<HTMLSpanElement>(null)
   useEffect(() => {
-    let frame = 0
     function update() {
       const el = ref.current
       if (!el) return
@@ -888,11 +882,10 @@ function GlitchReadout() {
         el.dataset.step = step
         el.style.setProperty('--slice', step)
       }
-      frame = requestAnimationFrame(update)
     }
     update()
-    return () => cancelAnimationFrame(frame)
-  }, [])
+    return audio.subscribeVisual(update)
+  })
   return (
     <span className="glitch-readout" ref={ref}>
       <span />

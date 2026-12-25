@@ -1,5 +1,6 @@
 import { Onset } from './clip.ts'
 import { Engine } from './engine.ts'
+import { clamp } from './model.ts'
 import { banks } from './sound.ts'
 declare const sampleRate: number
 declare const currentTime: number
@@ -14,6 +15,11 @@ export function registerInstrument() {
     engine?: Engine
     tables: Float32Array[] = []
     frames = 0
+    // Reports since the last sound, and how far LFO needles swing.
+    quiet = 0
+    swing = 0
+    watched = false
+    news = false
     // Transfer a block at a time, preserving the final partial block on Stop.
     pcm?: Int16Array
     private bus = new Float32Array(256)
@@ -41,7 +47,12 @@ export function registerInstrument() {
         }
         const e = this.engine
         if (!e) return
+        this.news = true
         switch (m.type) {
+          case 'watch':
+            this.watched = m.on
+            this.quiet = 0
+            break
           case 'capture':
             if (m.on) {
               this.pcm = new Int16Array(16384)
@@ -178,6 +189,21 @@ export function registerInstrument() {
       this.frames += outputs[0][0].length
       if (this.frames >= sampleRate / 30) {
         this.frames = 0
+        // LFOs and glitch patterns run on in silence. Ease the needles back to the
+        // knobs, put out the lights, give the graphs time to settle, then let the
+        // page rest until there is news.
+        const live =
+          e.playing ||
+          e.hits.length > 0 ||
+          !!e.punches.current ||
+          e.arpSteps.some((step) => step >= 0) ||
+          e.synths.some((synth) => synth.voices.length) ||
+          [left, right].some((side) => side.some((y) => Math.abs(y) > 0.0001))
+        this.quiet = live ? 0 : this.quiet + 1
+        const sounding = this.quiet < 45
+        if (!sounding && !this.swing && !this.news) return true
+        this.swing = clamp(this.swing + (live || this.watched ? 0.2 : -0.05))
+        this.news = false
         const heads = e.hits.map((h) => ({
           track: h.track,
           preview: !h.sequenced,
@@ -187,16 +213,17 @@ export function registerInstrument() {
         }))
         this.port.postMessage({
           display: true,
+          sounding,
           arpSteps: e.arpSteps,
           arpOrigins: e.arpOrigins,
           held: e.song.tracks.map((t, i) => (t.arp.latch ? e.latched(i) : undefined)),
           punch: e.punches.current,
           glitches: e.racks.map((rack) => ({
-            cut: rack?.glitch?.cut ?? '',
-            step: rack?.glitch?.step ?? 0,
+            cut: (this.swing && rack?.glitch?.cut) || '',
+            step: this.swing ? (rack?.glitch?.step ?? 0) : -1,
           })),
           pressure: e.mods.map((m) => m.pressure),
-          values: e.mods.map((m) => m.values),
+          values: e.mods.map((m) => m.values.map((v) => v * this.swing)),
           heads,
           parts: e.synths.map((synth) => synth.visual()),
         })

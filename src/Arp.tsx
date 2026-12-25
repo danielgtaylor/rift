@@ -21,16 +21,16 @@ export function Rhythm({
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const track = selectedTrack()
-  useEffect(
-    () =>
-      audio.subscribeVisual(() => {
-        const active = gate ? audio.visual.glitches[track]?.step : audio.visual.arpSteps[track]
-        const children = ref.current?.children
-        if (children)
-          for (let i = 0; i < children.length; i++) children[i].classList.toggle('now', i === active)
-      }),
-    [track, gate],
-  )
+  useEffect(() => {
+    const update = () => {
+      const active = gate ? audio.visual.glitches[track]?.step : audio.visual.arpSteps[track]
+      const children = ref.current?.children
+      if (children)
+        for (let i = 0; i < children.length; i++) children[i].classList.toggle('now', i === active)
+    }
+    update()
+    return audio.subscribeVisual(update)
+  }, [track, gate])
   const cycle = (n: number) => (gate ? (n ? 0 : 1) : (n + 2) % 3)
   return (
     <div

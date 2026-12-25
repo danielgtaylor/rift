@@ -151,6 +151,17 @@ test('only a clock that is stuck after returning is restarted, then rebuilt', as
   audio.onCapture = undefined
 })
 
+test('returning to the page asks a running engine for fresh reports', async () => {
+  audio.send('start')
+  await audio.ready
+  for (const on of [true, false]) {
+    audio.watch(on)
+    const sent = audio.node.messages.length
+    leaveAndReturn()
+    assert.deepEqual(audio.node.messages.slice(sent), [{ type: 'watch', on }])
+  }
+})
+
 test('each factory sound and wave bank is sent once, with the first song that uses it', async () => {
   audio.send('start')
   await audio.ready

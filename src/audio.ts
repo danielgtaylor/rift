@@ -30,6 +30,7 @@ export function sampleData(id: number) {
   return (samples[id] ??= makeSample(id, rate))
 }
 const silent = () => ({
+  sounding: false,
   arpSteps: [] as number[],
   arpOrigins: [] as number[],
   held: [] as (number[] | undefined)[],
@@ -83,6 +84,8 @@ class Audio {
   constructor() {
     document.addEventListener?.('visibilitychange', () => {
       if (document.hidden) this.returned = true
+      // Graphs only settle while they are drawn, so finish that after a return.
+      else this.watch(this.watching)
     })
   }
   private checkClock(restarted = false) {
@@ -152,12 +155,20 @@ class Audio {
     this.sync(this.song)
     // A rebuilt engine starts with the click off, whatever the button shows.
     if (this.metro) node.port.postMessage({ type: 'metro', on: true })
+    if (this.watching) node.port.postMessage({ type: 'watch', on: true })
     samples.forEach((buffer, id) => {
       if (isClip(id) && buffer) node.port.postMessage({ type: 'sample', id, buffer })
     })
   }
   private retryAt = 0
   private metro = false
+  private watching = false
+  // The engine only reports while something sounds, unless the page watches.
+  // This must never start audio by itself.
+  watch(on: boolean) {
+    this.watching = on
+    this.node?.port.postMessage({ type: 'watch', on })
+  }
   // Release a broken or half-built context, so that a later attempt starts clean.
   private shutDown(message: string) {
     this.node?.port.close()

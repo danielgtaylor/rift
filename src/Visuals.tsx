@@ -25,55 +25,65 @@ import { padTable, padWave } from './wavetable.ts'
 import { state as s, currentPart, mark, gesture, changed, edit, notify } from './store.ts'
 import { drag, MenuSelect, Slider } from './controls.tsx'
 
-// Graphs rest when nothing is sounding. One that can still move says so itself.
+// Graphs draw when the engine reports a sound, the page renders or their size
+// changes. One that can move in silence says so itself.
 function useCanvas(
   draw: (c: CanvasRenderingContext2D, w: number, h: number, time: number) => void,
   moving?: () => boolean,
 ) {
   const ref = useRef<HTMLCanvasElement>(null),
     fn = useRef(draw),
-    motion = useRef(moving)
+    motion = useRef(moving),
+    wake = useRef(() => {})
   fn.current = draw
   motion.current = moving
   useEffect(() => {
     const canvas = ref.current!,
       c = canvas.getContext('2d')!
-    let previous: typeof draw | undefined
     let id = 0,
-      last = 0
-    const tick = (t: number) => {
-      id = requestAnimationFrame(tick)
-      if (t - last < 30) return
+      last = 0,
+      w = 0,
+      h = 0
+    const paint = (t: number) => {
       last = t
-      const w = canvas.clientWidth,
-        h = canvas.clientHeight,
-        dpr = Math.min(2, window.devicePixelRatio)
-      if (!w || !h) return
-      const resize = canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)
-      if (
-        !resize &&
-        fn.current === previous &&
-        !s.playing &&
-        !s.keys.size &&
-        energy < 0.0001 &&
-        !motion.current?.() &&
-        !audio.visual.parts[s.part]?.voices.length &&
-        !s.hit &&
-        !audio.visual.heads.length
-      )
-        return
-      previous = fn.current
-      if (resize) {
-        canvas.width = Math.round(w * dpr)
-        canvas.height = Math.round(h * dpr)
+      const dpr = Math.min(2, window.devicePixelRatio),
+        width = Math.round(w * dpr),
+        height = Math.round(h * dpr)
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width
+        canvas.height = height
       }
       c.setTransform(dpr, 0, 0, dpr, 0, 0)
       c.clearRect(0, 0, w, h)
       fn.current(c, w, h, t / 1000)
     }
-    tick(0)
-    return () => cancelAnimationFrame(id)
+    const tick = (t: number) => {
+      id = 0
+      if (!w || !h) return
+      // Steps and knobs also render the page between two reports.
+      if (t - last < 30) wake.current()
+      else paint(t)
+    }
+    wake.current = () => {
+      id ||= requestAnimationFrame(tick)
+    }
+    // Resizing clears a canvas, so draw again before the browser shows it.
+    const observer = new ResizeObserver(() => {
+      w = canvas.clientWidth
+      h = canvas.clientHeight
+      if (w && h) paint(performance.now())
+    })
+    observer.observe(canvas)
+    const stop = audio.subscribeVisual(() => {
+      if (audio.visual.sounding || motion.current?.()) wake.current()
+    })
+    return () => {
+      stop()
+      observer.disconnect()
+      cancelAnimationFrame(id)
+    }
   }, [])
+  useEffect(() => wake.current())
   return ref
 }
 
@@ -85,7 +95,7 @@ export function Scope() {
     else trace.fill(0)
     let peak = 0
     for (let i = 0; i < trace.length; i += 3) peak = Math.max(peak, Math.abs(trace[i]))
-    energy = Math.max(peak, 0.82 * energy)
+    energy = audio.analyser ? Math.max(peak, 0.82 * energy) : 0
     c.beginPath()
     for (let i = 0; i < w; i++) {
       const y = h * 0.39 + trace[Math.floor((i * 1536) / w)] * h * 0.55
@@ -458,7 +468,12 @@ export function ModGraph() {
     color = lfoColors[index]
   const xcut = Math.log(f.cutoff / 30) / Math.log(600)
   const spectrum = useRef(new Uint8Array(1024))
-  // LFOs keep running while stopped. Redraw their marker only when it moves.
+  // LFOs keep running while stopped. Ask for their reports while one is open,
+  // and redraw its marker only when it moves.
+  useEffect(() => {
+    audio.watch(tab >= 2)
+    return () => audio.watch(false)
+  }, [tab])
   const drawnCycle = useRef(0)
   const lfoMoved = () =>
     tab >= 2 && (audio.visual.parts[s.part]?.cycles[index] ?? 0) !== drawnCycle.current
