@@ -940,10 +940,13 @@ if (import.meta.env.MODE === 'tablet' && !nativeShare) {
   if (!window.isSecureContext) {
     toast('Open Rift over HTTPS to enable audio')
   } else if ('serviceWorker' in navigator) {
+    let warned = false
     watchOffline('./offline.js', (status) => {
       s.offlineReady = status === 'ready'
-      if (status === 'unavailable') toast('Offline storage unavailable')
-      else notify()
+      if (status === 'unavailable' && !warned) {
+        warned = true
+        toast('Not ready for offline play yet · Reload Rift while online', undefined, 8000)
+      } else notify()
     })
   }
 }
