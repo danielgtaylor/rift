@@ -24,8 +24,10 @@ class Room {
       [b0, b1, b2, b3] = this.buffers,
       keep = 0.94 - 0.84 * damp,
       gain = 0.27 + 0.212 * size
-    let [p0, p1, p2, p3] = indices,
-      [v0, v1, v2, v3] = taps
+    // Read by index. Safari runs the loop several times slower when its numbers
+    // come from let [a, b] = array.
+    let { 0: p0, 1: p1, 2: p2, 3: p3 } = indices,
+      { 0: v0, 1: v1, 2: v2, 3: v3 } = taps
     for (let i = 0; i < n; i++) {
       const l = L[i],
         r = R[i]
