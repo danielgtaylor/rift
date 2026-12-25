@@ -728,6 +728,8 @@ function App() {
   const layout = usePhoneLayout()
   const running = s.playing || s.recording || !!s.capture?.started
   useEffect(() => wakeLock.set(running), [running])
+  // Leave the browser time to draw the page with the new song first.
+  useEffect(() => audio.prepare(200), [s.song])
   const grid = touch && s.page === 'Sequencer'
   const showShape = !touch || s.page === 'Sound' || s.page === 'Shape'
   return (

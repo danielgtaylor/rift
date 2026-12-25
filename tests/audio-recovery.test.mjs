@@ -60,7 +60,8 @@ globalThis.AudioWorkletNode = class {
     return node
   }
 }
-const { audio } = await import('../src/audio.ts')
+const { audio, samples } = await import('../src/audio.ts')
+const { banks } = await import('../src/sound.ts')
 hooks.deregister()
 audio.song = preset()
 
@@ -70,6 +71,18 @@ function leaveAndReturn() {
     for (const listener of listeners) listener()
   }
 }
+
+test('a song is prepared before the first touch without opening an audio context', async () => {
+  const { tracks, parts } = audio.song
+  const sounds = new Set(tracks.map((t) => t.sample).filter((id) => id >= 0))
+  const waves = parts.flatMap((part) => part.oscs.map((osc) => osc.wave)).filter((id) => id < sineWave)
+  audio.prepare()
+  // Every piece is a task of its own, so allow a few more turns than there are pieces.
+  for (let i = 0; i < 20; i++) await new Promise((resolve) => setTimeout(resolve, 2))
+  assert.deepEqual(new Set(Object.keys(samples).map(Number)), sounds)
+  for (const wave of waves) assert.ok(banks[wave])
+  assert.equal(contexts.length, 0)
+})
 
 test('only a clock that is stuck after returning is restarted, then rebuilt', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })

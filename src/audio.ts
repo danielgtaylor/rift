@@ -216,6 +216,28 @@ class Audio {
       this.onError?.(unavailable)
     }
   }
+  private preparing?: ReturnType<typeof setTimeout>
+  // Make the sounds, wave banks and pad tables of a new song before anybody
+  // plays, so that the first touch only has to send them. Each one is a task
+  // of its own, which keeps the page responsive. A touch stops this, because
+  // loading the engine needs the main thread. sync() makes what is still missing.
+  prepare(delay = 0) {
+    const song = this.song
+    const sounds = song.tracks.filter(({ sample }) => sample >= 0 && !isClip(sample))
+    const oscs = song.parts.flatMap((part) => part.oscs)
+    const work = [
+      ...sounds.map(({ sample }) => () => sampleData(sample)),
+      ...oscs.map(({ wave }) => () => waveBank(wave)),
+      () => padTables(song, rate, sampleData),
+    ]
+    const next = () => {
+      if (this.context) return
+      work.shift()?.()
+      if (work.length) this.preparing = setTimeout(next)
+    }
+    clearTimeout(this.preparing)
+    this.preparing = setTimeout(next, delay)
+  }
   private tables: Float32Array[] = []
   private sent = new Set<number>()
   private sentBanks = new Set<number>()
