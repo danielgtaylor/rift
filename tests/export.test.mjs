@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { unzipSync } from 'fflate'
 import { exportFile, renderLoop } from '../src/export.ts'
-import { emptyPattern, makeStep, preset } from '../src/model.ts'
+import { emptyPattern, makeStep, newBeat, preset } from '../src/model.ts'
 
 // Read the absolute times back from a format 1 SMF, including variable-length deltas.
 function readMidi(bytes) {
@@ -87,6 +87,22 @@ test('MIDI follows the selected pattern, swing, chords, repeats, expression and 
     ],
   )
   assert.deepEqual(tracks[7].at(-2), [3840, 134, 77, 0])
+})
+
+test('overlapping arps export one matched attack and release per pitch at each tick', () => {
+  const song = preset()
+  Object.assign(song, { chain: false, pattern: 0, bpm: 120, swing: 0 })
+  const rows = (song.patterns[0] = emptyPattern())
+  song.tracks[0].arp.on = true
+  rows[0][0] = { ...makeStep(60), gate: 16 }
+  rows[0][4] = { ...makeStep(60), gate: 1 }
+  const lead = readMidi(exportFile(song, [], 48000, 'midi').bytes)[1]
+  const notes = lead.filter(([, kind]) => kind === 144 || kind === 128)
+  assert.equal(notes.length, 32)
+  for (let i = 0; i < 16; i++) {
+    assert.deepEqual(notes[2 * i].slice(0, 3), [240 * i, 144, 60])
+    assert.deepEqual(notes[2 * i + 1], [240 * i + 144, 128, 60, 0])
+  }
 })
 
 test('chain MIDI starts on the chosen bar, wraps and ends after four bars', () => {
@@ -201,4 +217,105 @@ test('MIDI expands held arps with triplets, accents, rests and the original pres
     lead.filter((e) => e[1] === 128).map((e) => e[0]),
     [160, 800, 1120],
   )
+})
+
+test('MIDI follows the per-track arp rhythm start', () => {
+  const song = preset()
+  Object.assign(song, { chain: false, swing: 0 })
+  song.patterns[0] = emptyPattern()
+  song.patterns[0][0][5] = { ...makeStep(60), gate: 2 }
+  const arp = song.tracks[0].arp
+  Object.assign(arp, { on: true, rate: 3 })
+  arp.rhythm[5] = 0
+  const first = () => readMidi(exportFile(song, [], 48000, 'midi').bytes)[1].find((e) => e[1] === 144)[0]
+  assert.equal(first(), 6 * 240)
+  arp.retrigger = true
+  assert.equal(first(), 5 * 240)
+})
+
+function impulse(song) {
+  const track = song.tracks[2]
+  Object.assign(track, { sample: 21, volume: 1, pan: 0, reverse: false, trim: 0, end: 1, tune: 0 })
+  track.rack.bypass = true
+  const samples = []
+  samples[21] = new Float32Array(512)
+  samples[21][96] = 0.8
+  return samples
+}
+
+test('repeat exports use the same custom order in MIDI and audio without editing the project', () => {
+  const song = { ...newBeat(), chain: true, order: [0, 0, 3] }
+  const samples = impulse(song)
+  song.patterns[0][2][0] = makeStep()
+  song.patterns[3][2][4] = makeStep()
+  const markers = readMidi(exportFile(song, [], 8000, 'midi', 2).bytes)[0].filter((e) => e[2] === 6)
+  assert.equal(markers.map((e) => String.fromCharCode(e[3])).join(''), 'AADAAD')
+  const wav = exportFile(song, samples, 8000, 'mix', 2)
+  assert.equal(wav.bytes.length, 44 + 8000 * 4 * 12)
+  const pcm = Buffer.from(wav.bytes.subarray(44))
+  const peaks = []
+  for (let i = 0; i < pcm.length / 4; i++)
+    if (Math.abs(pcm.readInt16LE(i * 4)) > 1000) peaks.push(i)
+  assert.deepEqual(peaks, [96, 16096, 36096, 48096, 64096, 84096])
+  const finished = Buffer.from(exportFile(song, samples, 8000, 'mix', 2, 'song').bytes.subarray(44))
+  assert.equal(finished.readInt16LE(96 * 4), finished.readInt16LE(48096 * 4))
+  assert.equal(finished.readInt16LE(96 * 4), pcm.readInt16LE(96 * 4))
+  assert.deepEqual(song.order, [0, 0, 3])
+})
+
+test('loop export carries a late delay tap through both the warm-up and the repeat seam', () => {
+  const song = { ...newBeat(), chain: true, order: [0, 1] }
+  const samples = impulse(song)
+  song.patterns[1][2][15] = makeStep()
+  const rack = song.tracks[2].rack
+  rack.bypass = false
+  for (const fx of rack.fx) fx.on = false
+  Object.assign(rack.fx[2], { on: true, a: 2, b: 0, mix: 0.8 })
+  const pcm = Buffer.from(exportFile(song, samples, 8000, 'mix', 2).bytes.subarray(44))
+  assert.equal(pcm.length, 64000 * 4)
+  for (const pass of [0, 32000]) {
+    const frame = (n) => Math.abs(pcm.readInt16LE((pass + n) * 4))
+    // The last hit lands 904 frames before the end. Its echo arrives 4000 frames later.
+    assert.ok(frame(31096) > frame(3096))
+    assert.ok(frame(3096) > 1000)
+    assert.equal(frame(3095), 0)
+    assert.equal(frame(7096), 0)
+  }
+  const finished = Buffer.from(exportFile(song, samples, 8000, 'mix', 2, 'song').bytes.subarray(44))
+  assert.equal(finished.length, 80000 * 4)
+  assert.equal(finished.readInt16LE(3096 * 4), 0)
+  assert.ok(Math.abs(finished.readInt16LE(35096 * 4)) > 1000)
+  assert.ok(Math.abs(finished.readInt16LE(67096 * 4)) > 1000)
+})
+
+test('Song gives all WAVs the same ending, preserves one-shots and never starts another bar', () => {
+  const song = { ...newBeat(), bpm: 137 }
+  const samples = impulse(song)
+  song.patterns[0][2][0] = makeStep()
+  song.patterns[0][3][15] = makeStep()
+  Object.assign(song.tracks[3], { sample: 22, volume: 1, tune: 0 })
+  song.tracks[3].rack.bypass = true
+  samples[22] = new Float32Array(24000).fill(0.2)
+  const frames = Math.round(8000 * 240 / song.bpm)
+  assert.notEqual(frames % 128, 0)
+  const files = unzipSync(exportFile(song, samples, 8000, 'all', 1, 'song').bytes)
+  const wavs = Object.entries(files).filter(([name]) => name.endsWith('.wav'))
+  assert.equal(wavs.length, 8)
+  for (const [name, wav] of wavs) {
+    const size = name.startsWith('Tracks/') ? 6 : 4
+    assert.equal(wav.length, 44 + (frames + 16000) * size)
+    assert.ok(!wav.subarray(-size).some(Boolean))
+    if (name.startsWith('Tracks/03')) {
+      assert.ok(wav.subarray(44, 44 + frames * size).some(Boolean))
+      assert.ok(!wav.subarray(44 + frames * size).some(Boolean))
+    }
+    if (name.startsWith('Tracks/04')) {
+      const level = offset => Buffer.from(wav).readIntLE(44 + (frames + offset) * size, 3)
+      assert.ok(level(2000) > 0)
+      assert.ok(Math.abs(level(14000) / level(2000) - 0.5) < 0.001)
+    }
+  }
+  const midi = exportFile(song, [], 8000, 'midi')
+  assert.deepEqual(exportFile(song, [], 8000, 'midi', 1, 'song'), midi)
+  assert.deepEqual(Object.entries(files).find(([name]) => name.endsWith('.mid'))[1], midi.bytes)
 })

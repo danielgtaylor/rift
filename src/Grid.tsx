@@ -1,3 +1,4 @@
+import { TipsButton } from './Tips.tsx'
 import { useEffect, useMemo, useState, useRef, type PointerEvent as PE } from 'react'
 import {
   AudioLines,
@@ -9,7 +10,6 @@ import {
   Disc3,
   Redo2,
   Undo2,
-  Link2,
   Trash2,
   X,
   Plus,
@@ -37,11 +37,13 @@ import {
   selectTrack,
   selectedTrack,
   activePattern,
+  focusPattern,
   isDemo,
   beginWriting,
   finishWriting,
   writerAction,
   undo,
+  canUndo,
   toast,
 } from './store.ts'
 import { audio } from './audio.ts'
@@ -61,6 +63,7 @@ import {
   makeStep,
   noteName,
   emptyPattern,
+  emptyBar,
   type Song,
   type Pattern,
   type PunchEvent,
@@ -70,6 +73,8 @@ import {
   type Step,
 } from './model.ts'
 import { tint, drag, Slider, MenuSelect } from './controls.tsx'
+import { ChainControls } from './Chain.tsx'
+import { gridPattern, StepScroll } from './pattern-focus.ts'
 import { clipDrop } from './Panels.tsx'
 
 function preview(row: number, step: Step, column = s.cell?.col ?? 0) {
@@ -238,7 +243,9 @@ export function StepEditor() {
         <>
           <Slider
             label="Length"
-            format={n => n + '×'} scale={1} unit="×"
+            format={(n) => n + '×'}
+            scale={1}
+            unit="×"
             value={step.gate}
             min={0.0625}
             max={16}
@@ -260,7 +267,9 @@ export function StepEditor() {
           </div>
           <Slider
             label="Bend"
-            format={n => signed(n) + ' st'} scale={1} unit="st"
+            format={(n) => signed(n) + ' st'}
+            scale={1}
+            unit="st"
             value={step.bend}
             min={-24}
             max={24}
@@ -307,7 +316,7 @@ function tailLength(track: number, row: (Step | null)[], i: number) {
   }
   return clamp(tail)
 }
-function NoteEdge({ cell, row }: { cell: Step; row: number }) {
+function NoteEdge({ cell, row, hold }: { cell: Step; row: number; hold: (active: boolean) => void }) {
   const [hint, setHint] = useState('')
   return (
     <span
@@ -316,6 +325,7 @@ function NoteEdge({ cell, row }: { cell: Step; row: number }) {
       onPointerDown={(e) => {
         if (e.button !== 0 || e.ctrlKey || e.shiftKey) return
         e.stopPropagation()
+        hold(true)
         const { gate, bend } = cell
         const strip = e.currentTarget.closest('.grid-row')!
         const pitch =
@@ -343,6 +353,7 @@ function NoteEdge({ cell, row }: { cell: Step; row: number }) {
             changed()
           },
           () => {
+            hold(false)
             setHint('')
             if (!s.playing) preview(row, cell)
           },
@@ -437,10 +448,22 @@ function WriteHeader({ phone }: { phone: boolean }) {
 function HistoryButtons() {
   return (
     <>
-      <button className="icon" title="Undo (⌘Z)" onClick={() => undo()}>
+      <button
+        className="icon"
+        title="Undo (⌘Z)"
+        aria-label="Undo"
+        disabled={!canUndo()}
+        onClick={() => undo()}
+      >
         <Undo2 />
       </button>
-      <button className="icon" title="Redo (⇧⌘Z)" onClick={() => undo(true)}>
+      <button
+        className="icon"
+        title="Redo (⇧⌘Z)"
+        aria-label="Redo"
+        disabled={!canUndo(true)}
+        onClick={() => undo(true)}
+      >
         <Redo2 />
       </button>
     </>
@@ -532,8 +555,10 @@ function GrooveMenu({ pattern, close }: { pattern: number; close: () => void }) 
   )
 }
 export function Grid({ phone = false }: { phone?: boolean }) {
+  const [stroke, setStroke] = useState<number | null>(null)
+  const [scroll] = useState(() => new StepScroll())
   const song = s.song,
-    pattern = s.writer && !s.audition ? s.writer.pattern : activePattern(),
+    pattern = s.writer && !s.audition ? s.writer.pattern : (stroke ?? gridPattern(s)),
     rows = song.patterns[pattern]
   const playhead = pattern === activePattern() ? s.step : -1
   const [mix, setMix] = useState(-1)
@@ -562,7 +587,6 @@ export function Grid({ phone = false }: { phone?: boolean }) {
     // Keep the keyboard focus ring with the cursor after a chord advances it.
     if (document.activeElement?.classList.contains('step')) target.current?.focus({ preventScroll: true })
   }, [activeRow, s.writer?.column])
-  const painting = useRef<boolean | null>(null)
   const setStep = (t: number, i: number, on: boolean) => {
     if (playsNotes(song.tracks[t]) || on === !!rows[t][i]) return
     const cell = on ? makeStep() : null
@@ -576,6 +600,24 @@ export function Grid({ phone = false }: { phone?: boolean }) {
     s.cell = { row: t, col: i, pattern, x, y }
     notify()
   }
+  const activate = (button: HTMLButtonElement, t: number, i: number) => {
+    const cell = rows[t][i]
+    if (playsNotes(song.tracks[t])) {
+      setCopy(null)
+      showTools(false)
+      button.focus({ preventScroll: true })
+      beginWriting(t, pattern, i)
+      if (cell && !s.playing) preview(t, cell, i)
+      return
+    }
+    if (s.writer) finishWriting()
+    // Follow the row where the stroke began, even when a finger crosses lanes.
+    if (touch && !phone && t !== activeRow && !s.keys.size && !audio.visual.held[activeRow]?.length)
+      selectTrack(t)
+    mark()
+    setStep(t, i, !cell)
+    return !cell
+  }
   const press = (e: PE<HTMLButtonElement>, t: number, i: number) => {
     // In touch Edit mode wait for the click, so the same tap can't also
     // activate Add step or another control in the newly opened editor.
@@ -586,32 +628,20 @@ export function Grid({ phone = false }: { phone?: boolean }) {
       return
     }
     if (e.button !== 0) return
-    const cell = rows[t][i]
-    if (playsNotes(song.tracks[t])) {
-      setCopy(null)
-      showTools(false)
-      e.currentTarget.focus({ preventScroll: true })
-      beginWriting(t, pattern, i)
-      if (cell && !s.playing) preview(t, cell, i)
-      return
-    }
-    if (s.writer) finishWriting()
-    // Follow the row where the stroke began, even when a finger crosses lanes.
-    if (touch && !phone && t !== activeRow) selectTrack(t)
-    mark()
-    setStep(t, i, !cell)
-    if (e.pointerType !== 'mouse') {
-      drag(e, (_, __, event) => {
+    const paint = activate(e.currentTarget, t, i)
+    if (paint === undefined) return
+    // Keep both the visible rows and the paint target on the starting
+    // pattern until release, even if Follow crosses a bar boundary.
+    setStroke(pattern)
+    drag(
+      e,
+      (_, __, event) => {
+        if (s.song !== song) return
         const step = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('.step')
-        if (step) setStep(Number(step.dataset.row), Number(step.dataset.column), !cell)
-      })
-      return
-    }
-    painting.current = !cell
-    const end = () => {
-      painting.current = null
-    }
-    window.addEventListener('pointerup', end, { once: true })
+        if (step) setStep(Number(step.dataset.row), Number(step.dataset.column), paint)
+      },
+      () => setStroke(null),
+    )
   }
   const selectPattern = (i: number) => {
     if (copy) {
@@ -625,11 +655,7 @@ export function Grid({ phone = false }: { phone?: boolean }) {
       toast(label + ' · Undo to restore', label)
       return
     }
-    const wasChained = song.chain
-    song.pattern = i
-    song.chain = false
-    s.pattern = i
-    changed(wasChained && !isDemo())
+    focusPattern(i)
   }
   return (
     <section className="panel sequencer">
@@ -664,32 +690,36 @@ export function Grid({ phone = false }: { phone?: boolean }) {
                   Sequencer
                 </h2>
               )}
-              <div className={'seg pattern ' + (copy ? 'copying' : '')}>
+              <div
+                className={'seg pattern ' + (copy ? 'copying' : '')}
+                role="group"
+                aria-label={copy ? 'Copy destination' : song.chain ? 'Edit a pattern' : 'Loop a pattern'}
+              >
                 {patterns.map((name, i) => (
                   <button
                     key={name}
-                    title={(copy ? 'Copy to ' : 'Play ') + 'pattern ' + name}
-                    className={i === (copy?.source ?? pattern) ? 'active' : ''}
+                    title={
+                      copy
+                        ? 'Copy to pattern ' + name
+                        : song.chain
+                          ? 'Edit pattern ' + name + ' · Keep the chain on'
+                          : 'Loop pattern ' + name
+                    }
+                    aria-pressed={copy ? undefined : i === pattern}
+                    className={
+                      (i === (copy?.source ?? pattern) ? 'active' : '') + (emptyBar(song, i) ? ' empty' : '')
+                    }
                     onClick={() => selectPattern(i)}
                   >
                     {name}
                   </button>
                 ))}
               </div>
+              {!copy && <ChainControls grid={pattern} />}
+              {!copy && !phone && <TipsButton topic="Chain" />}
               <button
-                className={'icon ' + (song.chain ? 'active' : '')}
-                title="Chain patterns A → B → C → D"
-                onClick={() =>
-                  edit(() => {
-                    song.pattern = pattern
-                    song.chain = !song.chain
-                  }, !isDemo())
-                }
-              >
-                <Link2 />
-              </button>
-              <button
-                className={'icon ' + (copy ? 'active' : '')}
+                className={'icon copy-pattern ' + (copy ? 'active' : '')}
+                aria-label={copy ? 'Cancel copy' : 'Copy pattern ' + patterns[pattern]}
                 title={copy ? 'Cancel copy' : 'Copy current pattern to another slot'}
                 onClick={() =>
                   setCopy(
@@ -704,14 +734,23 @@ export function Grid({ phone = false }: { phone?: boolean }) {
                   )
                 }
               >
-                {copy ? <X /> : <Copy />}
+                {copy ? (
+                  <X />
+                ) : (
+                  <>
+                    <Copy />
+                    <span>Copy</span>
+                  </>
+                )}
               </button>
             </>
           )}
           {(!phone || tools) && (
             <>
               <div className="spacer" />
-              <span className="grid-hint">Pick a step, then play a key · Paint one-shots</span>
+              <span className="grid-hint">
+                Pick a step, then play a key · Paint drums · Right-click to edit
+              </span>
               <div className="swing">
                 <Slider value={song.swing} label="Swing" max={0.65} set={(n) => (song.swing = n)} reset={0} />
               </div>
@@ -855,14 +894,20 @@ export function Grid({ phone = false }: { phone?: boolean }) {
                     <div className="shield" onClick={() => setMix(-1)} />
                     <div className="popover mix-edit">
                       <Slider
-                        label="Track volume" caption="Volume"
+                        label="Track volume"
+                        caption="Volume"
                         value={track.volume}
                         set={(n) => (track.volume = n)}
                         reset={t < synthCount ? 0.78 : 0.76}
                       />
                       <Slider
-                        label="Track pan" caption="Pan" pan unit="%"
-                        format={n => !n ? 'C' : Number((Math.abs(n) * 100).toFixed(1)) + (n < 0 ? 'L' : 'R')}
+                        label="Track pan"
+                        caption="Pan"
+                        pan
+                        unit="%"
+                        format={(n) =>
+                          !n ? 'C' : Number((Math.abs(n) * 100).toFixed(1)) + (n < 0 ? 'L' : 'R')
+                        }
                         min={-1}
                         value={track.pan}
                         set={(n) => (track.pan = n)}
@@ -910,12 +955,10 @@ export function Grid({ phone = false }: { phone?: boolean }) {
                     onPointerDown={(e) => press(e, t, i)}
                     onClick={(e) => {
                       if (s.editSteps) inspect(t, i, e.clientX, e.clientY)
-                    }}
-                    onPointerEnter={(e) => {
-                      if (e.buttons === 1 && painting.current !== null) setStep(t, i, painting.current)
+                      else if (!e.detail) activate(e.currentTarget, t, i)
                     }}
                     onWheel={(e) => {
-                      if (!cell) return
+                      if (!scroll.accepts(e.currentTarget, pattern, performance.now()) || !cell) return
                       wheelEdit(cell, e, (delta) => {
                         if (!pitched || e.shiftKey) {
                           const velocity = clamp(cell.velocity + delta * 0.05, 0.05, 1)
@@ -951,7 +994,9 @@ export function Grid({ phone = false }: { phone?: boolean }) {
                               {cell.notes.length > 1 ? '+' : ''}
                               {cell.bend !== 0 && <em>{cell.bend > 0 ? '↗' : '↘'}</em>}
                             </span>
-                            {!phone && !s.editSteps && !s.writer && <NoteEdge cell={cell} row={t} />}
+                            {!phone && !s.editSteps && !s.writer && (
+                              <NoteEdge cell={cell} row={t} hold={(active) => setStroke(active ? pattern : null)} />
+                            )}
                           </>
                         )}
                         <i

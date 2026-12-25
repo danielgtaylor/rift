@@ -74,6 +74,7 @@ struct Instrument: UIViewControllerRepresentable {
                   let body = message.body as? [String: String], let encoded = body["data"],
                   let data = Data(base64Encoded: encoded), let name = body["name"],
                   (name.hasSuffix(".wav") && data.starts(with: "RIFF".utf8)) ||
+                  (name.hasSuffix(".rift") && data.starts(with: "RIFT".utf8)) ||
                   (name.hasSuffix(".mid") && data.starts(with: "MThd".utf8)) ||
                   (name.hasSuffix(".zip") && data.starts(with: [0x50, 0x4b, 0x03, 0x04])) else {
                 replyHandler(nil, "Invalid export")

@@ -1,6 +1,7 @@
 import { watchOffline } from '../vmkit/web/offline.ts'
 import { createRoot } from 'react-dom/client'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { useDialogFocus } from './dialog-focus.ts'
 import synthIcon from '/rift.svg?inline'
 import {
   ChevronLeft,
@@ -43,7 +44,10 @@ import {
   stop,
   toast,
   load,
+  olderCopy,
+  olderName,
   save,
+  saveCopy,
   remove,
   panic,
   init,
@@ -58,6 +62,7 @@ import {
   finishWriting,
   writerAction,
   flushAutosave,
+  unsavedEdits,
 } from './store.ts'
 import { presets, synthCount, clamp, pct, defaultVolume } from './model.ts'
 import { keyCode, keyId, padCodes, pianoCodes, punchSlot } from './keys.ts'
@@ -66,7 +71,7 @@ import { Grid, StepEditor } from './Grid.tsx'
 import { Source, Modulators, Effects, CopySample, clipDrop } from './Panels.tsx'
 import { PunchChooser } from './PunchPads.tsx'
 import { Keyboard } from './Keyboard.tsx'
-import { Routing, Slider, drag } from './controls.tsx'
+import { KnobEditor, Routing, Slider, drag } from './controls.tsx'
 import { usePhoneLayout, touch } from './layout.ts'
 import { PatternMonitor, PhoneStudio, switchPage } from './Phone.tsx'
 import { previewBuild } from './storage.ts'
@@ -76,17 +81,24 @@ import './phone.css'
 import './play.css'
 import './performance.css'
 import './arp.css'
+import './ux.css'
+import { ChainEditor } from './Chain.tsx'
 import { connectPressure } from './pressure.ts'
 import { ExportOptions } from './ExportOptions.tsx'
 import { PressureSettings } from './PressureSettings.tsx'
 import { TiltSettings } from './Tilt.tsx'
-import { RecordControl, RecordModes, TakeReview } from './Recording.tsx'
+import { RecordControl, RecordModes, CaptureSetup, TakeReview } from './Recording.tsx'
+
+import { Tips, TipsButton, closeTips } from './Tips.tsx'
+import './tips.css'
 
 function dialog(type: typeof s.dialog) {
   if (type) {
+    s.returnDraft = undefined
     s.message = ''
     s.notice = ''
   }
+  s.knob = null
   s.dialog = type
   s.cell = null
   s.routing = null
@@ -129,18 +141,24 @@ function Topbar({ phone }: { phone: boolean }) {
         </button>
         {phone && <Scope />}
       </div>
-      <button className="icon" title="Save project (⌘S)" onClick={() => dialog('save')}>
+      <button
+        className="icon file-action"
+        title="Save project on this device (⌘S)"
+        aria-label="Save project on this device"
+        onClick={() => dialog('save')}
+      >
         <Save />
+        <span>Save</span>
       </button>
       <div className="spacer" />
       <div className="transport">
         <button
           className={'play ' + (s.playing ? 'playing' : '')}
-          aria-label={s.playing ? 'Pause' : 'Play'}
+          aria-label={s.countdown ? 'Cancel count-in' : s.playing ? 'Pause' : 'Play'}
           title="Play / pause (Space) · Rewind (Shift + Space)"
           onClick={play}
         >
-          {s.playing ? <Pause /> : <Play />}
+          {s.playing || s.countdown ? <Pause /> : <Play />}
         </button>
         <RecordControl />
       </div>
@@ -193,11 +211,18 @@ function Topbar({ phone }: { phone: boolean }) {
       {!phone && <Scope />}
       {!phone && <Volume />}
       <div className="sep" />
-      <button className="icon" onClick={() => dialog('export')} title="Export">
+      <button
+        className="icon file-action"
+        onClick={() => dialog('export')}
+        title="Export audio or MIDI"
+        aria-label="Export audio or MIDI"
+      >
         <Download />
+        <span>Export</span>
       </button>
       <button
         className="icon menu"
+        aria-label={phone ? 'Project & settings' : 'Settings & shortcuts'}
         onClick={() => dialog('help')}
         title={phone ? 'Project & settings' : 'Settings & shortcuts'}
       >
@@ -261,11 +286,11 @@ function PhoneMenu() {
         <Download />
         Export
       </button>
-      <button className="soft" onClick={() => undo()}>
+      <button className="soft" disabled={!canUndo()} onClick={() => undo()}>
         <Undo2 />
         Undo
       </button>
-      <button className="soft" onClick={() => undo(true)}>
+      <button className="soft" disabled={!canUndo(true)} onClick={() => undo(true)}>
         <Redo2 />
         Redo
       </button>
@@ -285,13 +310,15 @@ const shortcuts = touch
       ['Sound', 'Tap Lead, Bass or Sampler'],
       ['Piano', 'Play chords with several fingers'],
       ['Tempo', 'Slide the BPM up or down'],
+      ['Knob values', 'Tap a number to set it precisely'],
+      ['Chain ▾', 'Choose the order and repeat bars'],
       ['One shot', 'Tap or drag to paint hits'],
       ['Jam', 'Play without writing steps'],
       ['Synths & chromatic', 'Tap a step, then play a note or chord'],
       ['Edit steps', 'Tap a step to change its notes or length'],
       ['LFO / Aftertouch', 'Use the target menu to assign knobs'],
       ['Punch FX', 'Drag ↔ ↕ or tap the arrow to change effects'],
-      ['Save', 'Projects stay on this device'],
+      ['Save a copy', 'Share a .rift file with your samples'],
     ]
   : [
       ['Space', 'Play / pause'],
@@ -309,6 +336,8 @@ const shortcuts = touch
       ['1 2 3 4', 'Hold Punch FX · Right-click a pad to change it'],
       ['Right-click a step', 'Edit notes, repeats & chance'],
       ['Scroll on a step', 'Pitch or velocity'],
+      ['Chain ▾', 'Choose the order and repeat bars'],
+      ['Click a knob value', 'Set an exact value'],
       ['Shift + drag', 'Fine knob adjustment'],
       ['Double-click a knob', 'Reset a knob'],
       ['⌘ Z / ⇧ ⌘ Z', 'Undo / redo'],
@@ -409,9 +438,12 @@ const demoRolls = presets.map(({ bars }, i) => {
 })
 
 function Dialog({ phone }: { phone: boolean }) {
+  const panel = useDialogFocus()
+  const picker = useRef<HTMLInputElement>(null)
   const sample = s.dialog === 'rename' ? s.song.tracks[s.slot] : null
   const [name, setName] = useState(sample?.name ?? s.song.name)
   const [removing, setRemoving] = useState('')
+  const [older, setOlder] = useState('')
   const close = () => dialog('')
   const library = s.dialog === 'library',
     factory = presets.some((p) => p.name === name.trim())
@@ -427,12 +459,14 @@ function Dialog({ phone }: { phone: boolean }) {
             : 'Settings & shortcuts'
           : s.dialog === 'copy'
             ? 'Copy sample'
-            : 'Export loop'
+            : 'Export'
   const saveName = factory ? name.trim() + ' (edit)' : name.trim()
   return (
     <div className="backdrop" onPointerDown={close}>
       <div
+        ref={panel}
         role="dialog"
+        aria-modal="true"
         aria-label={title}
         className={
           library ? 'dialog library-dialog' : s.dialog === 'help' ? 'dialog settings-dialog' : 'dialog'
@@ -442,10 +476,13 @@ function Dialog({ phone }: { phone: boolean }) {
         <header>
           <h2>{title}</h2>
           <div className="spacer" />
+          {s.dialog === 'help' && (
+            <TipsButton topic={s.page === 'Sequencer' ? 'Chain' : s.page === 'Effects' ? 'FX mix' : 'Cutoff'} />
+          )}
           {library && s.offlineReady && (
             <CloudCheck className="offline-ready" aria-label="Ready for offline play" />
           )}
-          <button title="Close" onClick={close}>
+          <button title="Close" aria-label={'Close ' + title} onClick={close}>
             <X />
           </button>
         </header>
@@ -456,11 +493,37 @@ function Dialog({ phone }: { phone: boolean }) {
                 <Plus />
                 New beat
               </button>
-              <button className="soft" onClick={() => dialog('save')}>
+              <button
+                className="soft"
+                title="Save in My projects on this device"
+                onClick={() => dialog('save')}
+              >
                 <Save />
                 Save project
               </button>
+              <button className="soft" title="Open a .rift project" onClick={() => picker.current?.click()}>
+                <FolderOpen />
+                Open file
+              </button>
+              <button className="soft" title="Save a .rift file with all samples" aria-label="Save a copy as an editable .rift file with all samples" onClick={saveCopy}>
+                <Download />
+                Save a copy
+              </button>
+              <input
+                hidden
+                type="file"
+                ref={picker}
+                accept={touch ? undefined : '.rift'}
+                onChange={(e) => {
+                  const file = e.currentTarget.files?.[0]
+                  e.currentTarget.value = ''
+                  if (file) void load(file)
+                }}
+              />
             </div>
+            <small className="file-hint">
+              Save project keeps it on this device. Save a copy creates an editable .rift file with your samples.
+            </small>
             {previewBuild && (
               <small className="preview-info">
                 Rift Preview · Test projects stay separate on this device.
@@ -472,9 +535,21 @@ function Dialog({ phone }: { phone: boolean }) {
                 Return to draft · {s.drafts[0].name}
               </button>
             )}
-            {s.drafts.length > 1 && (
-              <details className="older-drafts">
-                <summary>Earlier drafts</summary>
+            {(s.drafts.length > 1 || s.olderAutosave) && (
+              <details
+                className="older-drafts"
+                onToggle={(e) => {
+                  if (e.currentTarget.open && s.olderAutosave && !older)
+                    void olderName().then((n) => setOlder(n ?? '')).catch(() => {})
+                }}
+              >
+                <summary>Earlier drafts{s.olderAutosave && ' & older Rift autosave'}</summary>
+                {s.olderAutosave && (
+                  <button onClick={() => load(olderCopy)} title="Open a copy of the autosave from an older version of Rift">
+                    <span>Older Rift autosave{older && ' · ' + older}</span>
+                    <small>Open a copy</small>
+                  </button>
+                )}
                 {s.drafts.slice(1).map((d) => (
                   <button key={d.key} onClick={() => load(d)}>
                     <span>{d.name}</span>
@@ -546,7 +621,9 @@ function Dialog({ phone }: { phone: boolean }) {
             {sample ? (
               <p>Pad {s.slot - synthCount + 1} · This name follows the sample throughout the project.</p>
             ) : (
-              <p>Keep both synths, sample clips, effects and all four patterns together on this device.</p>
+              <p>
+                Save to My projects on this device, including both synths, samples, effects and all four patterns.
+              </p>
             )}
             <input
               autoFocus
@@ -634,6 +711,7 @@ function App() {
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault()
+        if (s.tip) return
         const file = e.dataTransfer.files[0]
         if (file) clipDrop(file, s.slot)
       }}
@@ -665,11 +743,28 @@ function App() {
       )}
       {s.routing && <Routing />}
       {s.choosePad >= 0 && <PunchChooser />}
-      {s.dialog === 'record' ? <RecordModes /> : s.dialog && <Dialog key={s.dialog} phone={!!layout} />}
+      {s.dialog === 'knob' ? (
+        <KnobEditor />
+      ) : s.dialog === 'resample' || s.dialog === 'mic' ? (
+        <CaptureSetup />
+      ) : s.dialog === 'chain' ? (
+        <ChainEditor />
+      ) : s.dialog === 'record' ? (
+        <RecordModes />
+      ) : (
+        s.dialog && <Dialog key={s.dialog} phone={!!layout} />
+      )}
       {s.take && <TakeReview />}
+      {s.tip && <Tips />}
+      <div role="status" className="announcement">
+        {s.message || s.notice}
+      </div>
       {s.message && (
-        <div role="status" className="toast">
-          {s.message}
+        <div className={s.returnDraft ? 'toast draft-toast' : s.writer ? 'toast write-toast' : 'toast'}>
+          <span>{s.message}</span>
+          {s.returnDraft && !s.dialog && !s.take && !s.tip && (
+            <button onClick={() => s.returnDraft && load(s.returnDraft)}>Return to draft</button>
+          )}
         </div>
       )}
     </main>
@@ -695,12 +790,12 @@ if (touch) {
   )
   // A key or pad starts on pointerdown, but WebKit may require touchend to unlock it.
   const resume = () => {
-    if (audio.context && audio.context.state !== 'running') void audio.wake()
+    if (!s.tip && audio.context && audio.context.state !== 'running') void audio.wake()
   }
   window.addEventListener('touchend', resume, { passive: true })
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
-      s.capture?.stop?.()
+      if (!s.countdown) s.capture?.stop?.()
       if (s.playing) play()
       panic()
       if (audio.ready) audio.syncSession()
@@ -714,11 +809,27 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) flushAutosave()
 })
 window.addEventListener('pagehide', flushAutosave)
+// A very fast reload can beat the IndexedDB write. Imports already have
+// a file on disk and an armed recorder has no audio yet.
+window.addEventListener('beforeunload', (event) => {
+  flushAutosave()
+  const recording = s.capture?.started || (s.take && !s.take.saved && s.take.session.source !== 'Import')
+  if (!recording && !unsavedEdits()) return
+  event.preventDefault()
+  event.returnValue = true
+})
 window.addEventListener('pointerup', flushAutosave)
 window.addEventListener('keyup', flushAutosave)
 window.addEventListener('keydown', (e) => {
   if (s.take || e.defaultPrevented) return
   const key = e.key.toLowerCase()
+  if (s.tip) {
+    if (key === 'escape') {
+      e.preventDefault()
+      closeTips()
+    }
+    return
+  }
   const code = keyCode(e)
   const slot = punchSlot(code)
   if (key === 'escape') {
@@ -780,7 +891,7 @@ window.addEventListener('keyup', (e) => {
   if (id === s.punchOwner) punch(-1)
 })
 connectPressure()
-window.addEventListener('blur', panic)
+window.addEventListener('blur', () => panic())
 void init().then(() => createRoot(document.getElementById('root')!).render(<App />))
 
 if (import.meta.env.MODE === 'tablet' && !nativeShare) {

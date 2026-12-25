@@ -4,6 +4,7 @@ import {
   clamp,
   gateSeconds,
   patterns,
+  patternOrder,
   playsNotes,
   stepDuration,
   synthCount,
@@ -14,6 +15,7 @@ import {
 const ppq = 960
 const drumNotes = [36, 38, 42, 46, 49]
 type Event = [tick: number, ...bytes: number[]]
+type Strike = { attack: number; release: number; velocity: number; pressure: Event[] }
 
 function variableLength(n: number) {
   const bytes = [n & 127]
@@ -27,7 +29,7 @@ function text(type: number, value: string) {
 }
 
 export function renderMidi(song: Song) {
-  const bars = Array.from({ length: song.chain ? 4 : 1 }, (_, i) => (song.pattern + i) % 4)
+  const bars = patternOrder(song)
   const end = bars.length * 4 * ppq
   const tempo = Math.round(60000000 / song.bpm)
   const file = [77, 84, 104, 100, 0, 0, 0, 6, 0, 1, 0, song.tracks.length + 1, ppq >> 8, ppq & 255]
@@ -69,8 +71,8 @@ export function renderMidi(song: Song) {
       ])
         events.push([0, 0xb0 + t, cc, value])
 
-    // A new strike of the same pitch must not be cut short by an older note-off.
-    const releases = new Map<number, Event>()
+    const strikes = new Map<number, Strike[]>()
+    const bends: Event[] = []
     let time = 0
     for (const [column, step] of steps.entries()) {
       const start = time
@@ -90,23 +92,26 @@ export function renderMidi(song: Song) {
           const releaseAt = Math.min(off, attack + Math.max(1, Math.round(gate)))
           if (attack >= releaseAt) return
           const id = channel * 128 + note
-          const previous = releases.get(id)
-          if (previous && previous[0] > attack) previous[0] = attack
-          events.push([attack, 0x90 + channel, note, Math.min(127, Math.round(velocity * accent))])
+          let lane = strikes.get(id)
+          if (!lane) strikes.set(id, (lane = []))
+          const pressure: Event[] = []
+          lane.push({
+            attack,
+            release: releaseAt,
+            velocity: Math.min(127, Math.round(velocity * accent)),
+            pressure,
+          })
           const curve = pitched && step.aftertouch?.[i]
           if (curve) {
             let prior: number | undefined
             for (const [position, value] of curve) {
               const at = on + Math.round(length * position)
               if (at <= attack) prior = value
-              else if (at < releaseAt) events.push([at, 0xa0 + channel, note, Math.round(clamp(value) * 127)])
+              else if (at < releaseAt) pressure.push([at, 0xa0 + channel, note, Math.round(clamp(value) * 127)])
             }
             if (prior !== undefined)
-              events.push([attack, 0xa0 + channel, note, Math.round(clamp(prior) * 127)])
+              pressure.push([attack, 0xa0 + channel, note, Math.round(clamp(prior) * 127)])
           }
-          const release: Event = [releaseAt, 0x80 + channel, note, 0]
-          events.push(release)
-          releases.set(id, release)
         }
         if (pitched && part.arp.on) {
           const clock = new ArpClock()
@@ -121,13 +126,35 @@ export function renderMidi(song: Song) {
             const at = on + Math.round((length - 1) * (step.bendStart + (1 - step.bendStart) * x))
             if (at >= off) break
             const bend = Math.round(8192 + (8191 * step.bend * x * x * (3 - 2 * x)) / range)
-            events.push([at, 0xe0 + channel, bend & 127, bend >> 7])
+            bends.push([at, 0xe0 + channel, bend & 127, bend >> 7])
           }
-          events.push([off, 0xe0 + channel, 0, 64])
+          bends.push([off, 0xe0 + channel, 0, 64])
         }
       }
     }
-    track(part.name, events)
+    // Long arps can emit attacks beyond a later step. Pair in time order,
+    // merging unisons and ending pressure before a pitch is struck again.
+    for (const [id, lane] of strikes) {
+      const channel = id >> 7,
+        note = id & 127
+      lane.sort((a, b) => a.attack - b.attack)
+      for (let i = 0; i < lane.length; i++) {
+        const hit = lane[i]
+        while (lane[i + 1]?.attack === hit.attack) {
+          const other = lane[++i]
+          hit.release = Math.max(hit.release, other.release)
+          if (other.velocity >= hit.velocity) {
+            hit.velocity = other.velocity
+            hit.pressure = other.pressure
+          }
+        }
+        const release = Math.min(hit.release, lane[i + 1]?.attack ?? end)
+        events.push([hit.attack, 0x90 + channel, note, hit.velocity])
+        for (const point of hit.pressure) if (point[0] < release) events.push(point)
+        events.push([release, 0x80 + channel, note, 0])
+      }
+    }
+    track(part.name, events.concat(bends))
   })
   return Uint8Array.from(file)
 }

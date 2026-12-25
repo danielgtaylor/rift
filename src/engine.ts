@@ -3,6 +3,7 @@ import {
   type Step,
   type PressureCurve,
   trackCount,
+  defaultVolume,
   hasEffects,
   clamp,
   synthCount,
@@ -11,7 +12,7 @@ import {
   gateSeconds,
   stepDuration,
   audible,
-  patternIndex,
+  patternOrder,
   sampleIds,
 } from './model.ts'
 import { makeSample, tau } from './sound.ts'
@@ -21,7 +22,8 @@ import { Modulation, Expression } from './modulation.ts'
 import { PunchPlayback } from './automation.ts'
 import { padTables } from './wavetable.ts'
 
-import { ArpClock, arpInterval, type Key } from './arp.ts'
+import { ArpClock, type Key } from './arp.ts'
+import { recordPosition } from './step-entry.ts'
 
 interface Run {
   clock: ArpClock
@@ -30,6 +32,7 @@ interface Run {
   track: number
   column: number
   cell?: Step
+  curves?: (Expression | null)[]
   keys: Key[]
 }
 interface Hit {
@@ -59,6 +62,7 @@ export class Engine {
   private runs: Run[] = []
   private liveKeys = new Map<string, Key & { track: number }>()
   readonly arpSteps = Array<number>(trackCount).fill(-1)
+  readonly arpOrigins = Array<number>(trackCount).fill(0)
   latched(track: number) {
     return this.runs.find((r) => r.track === track && !r.cell)?.keys.map((k) => k.note)
   }
@@ -66,6 +70,7 @@ export class Engine {
   metro = false
   step = -1
   pattern = 0
+  bar = 0
   remaining = 0
   private monitored = 0
   duration = 0
@@ -77,8 +82,10 @@ export class Engine {
   mod = 0
   click = 0
   clickHz = 0
+  private leadIn?: { id: number; beats: number; frames: number; transport: boolean; fromStart: boolean }
+  onCount?: (id: number, beats: number) => void
   gain = 0
-  onStep?: (step: number, pattern: number, mask: number) => void
+  onStep?: (step: number, pattern: number, mask: number, frame: number, bar: number) => void
   constructor(song: Song, rate: number, sources: { samples?: Float32Array[]; tables?: Float32Array[] } = {}) {
     this.song = song
     this.rate = rate
@@ -109,6 +116,15 @@ export class Engine {
     this.prepare(song, tables)
     const prior = this.song
     this.song = song
+    if (
+      prior.chain !== song.chain ||
+      prior.pattern !== song.pattern ||
+      prior.order?.join() !== song.order?.join()
+    ) {
+      this.bar = 0
+      this.pattern = song.pattern
+      this.monitored = 0
+    }
     for (const run of [...this.runs]) {
       const t = song.tracks[run.track]
       if (!t.arp.on || !playsNotes(t) || (run.cell && !audible(song, run.track))) this.drop(run)
@@ -148,23 +164,40 @@ export class Engine {
       if (h.sequenced && !audible(song, h.track)) h.cut = Math.min(h.age, h.cut)
     }
   }
-  start() {
+  // The audio clock owns the four clicks and the transition to step one.
+  // While counting, keys still sound, but the sequencer is stationary.
+  countIn(id: number, transport: boolean, fromStart = false) {
+    // The first click may be the very first sound after audio starts.
+    if (this.beat === 0 && this.gain === 0) this.primeGain()
+    this.leadIn = { id, beats: 4, frames: 0, transport, fromStart }
+  }
+  cancelCount() {
+    this.leadIn = undefined
+    this.click = 0
+  }
+  primeGain() {
+    this.gain = this.song.volume * 1.42
+  }
+  start(bar = 0) {
+    this.cancelCount()
     this.silence(true)
     this.playing = true
     this.step = -1
     this.remaining = 0
-    this.beat = 0
-    this.pattern = this.song.pattern
+    this.beat = bar * 4
+    this.bar = bar
+    this.pattern = patternOrder(this.song)[bar]
   }
   resume() {
     // Resume the musical clock at the same fraction of the paused step.
     this.playing = true
-    this.beat = ((this.pattern - this.song.pattern + 4) % 4) * 4
+    this.beat = this.bar * 4
     for (let n = 0; n <= this.step; n++)
       this.beat += (stepDuration(this.song.bpm, this.song.swing, n) * this.song.bpm) / 60
     this.beat -= (this.remaining * this.song.bpm) / (60 * this.rate)
   }
-  pause() {
+  pause(letOneShotsRing = false) {
+    this.cancelCount()
     this.playing = false
     this.punches.pause()
     for (const run of [...this.runs]) {
@@ -173,33 +206,47 @@ export class Engine {
     }
     this.monitored = 0
     // As with synth voices, leave manually played pads and keys alone.
-    for (const h of this.hits) if (h.sequenced) h.cut = Math.min(h.age, h.cut)
+    for (const h of this.hits)
+      if (h.sequenced && (h.key || !letOneShotsRing)) h.cut = Math.min(h.age, h.cut)
     this.click = 0
     this.off('seq')
   }
   stop() {
+    this.cancelCount()
     this.playing = false
     this.step = -1
     this.click = 0
     this.silence()
   }
-  silence(keepLive = false) {
+  silence(keepLive = false, clearTails = false) {
     if (!keepLive) this.liveKeys.clear()
     for (const run of [...this.runs]) {
       if (!keepLive || run.cell) this.drop(run)
       else {
+        this.releasePulse(run.track)
         run.clock = new ArpClock()
         run.column = 0
         run.age = 0
       }
     }
     this.monitored = 0
+    // Play starts the grid underneath an existing performance. Leave the
+    // fingers, sample heads and live effect (including its history) alone.
+    if (keepLive) {
+      this.off('seq')
+      this.hits = this.hits.filter((h) => !h.sequenced)
+      this.punches.pause()
+      return
+    }
     this.tiltNow = 0
     this.hits.length = 0
     this.punches.press(-1)
     this.output.reset()
     for (const t of this.active) this.racks[t]!.reset()
-    for (const synth of this.synths) synth.off()
+    for (const synth of this.synths) {
+      synth.off()
+      if (clearTails) synth.clearTail()
+    }
   }
   note(
     note: number,
@@ -210,6 +257,7 @@ export class Engine {
     bend = 0,
     bendStart = 0.5,
     curve?: PressureCurve | null,
+    liveColumn?: number,
   ) {
     const track = this.song.tracks[part]
     if (gate === Infinity) this.liveKeys.set(id, { note, velocity, id, track: part, down: true, pressure: 0 })
@@ -220,18 +268,34 @@ export class Engine {
         run = undefined
       }
       if (!run) {
+        const column =
+          this.playing && this.step >= 0
+            ? (liveColumn ??
+              recordPosition(
+                this.song,
+                this.pattern,
+                this.step,
+                (this.duration - this.remaining) / this.rate,
+                this.bar,
+              ).column)
+            : 0
         run = {
           clock: new ArpClock(),
           age: 0,
           end: Infinity,
           track: part,
-          column: this.playing ? Math.max(0, this.step) : 0,
+          column,
           keys: [],
         }
         this.runs.push(run)
         this.tiltNow = this.tilt
       }
-      run.keys.push(this.liveKeys.get(id)!)
+      // Re-striking a released pitch in a latched chord updates that key.
+      // Keeping every past attack would grow the chord on each repetition.
+      const prior = run.keys.findIndex((key) => !key.down && key.note === note)
+      const key = this.liveKeys.get(id)!
+      if (prior < 0) run.keys.push(key)
+      else run.keys[prior] = key
       run.clock.invalidate()
       return
     }
@@ -269,14 +333,15 @@ export class Engine {
   }
   private drop(run: Run) {
     this.runs.splice(this.runs.indexOf(run), 1)
-    if (!run.cell) {
-      // Release even a slow, latched pulse when its chord is replaced.
-      for (const v of this.synths[run.track]?.voices ?? [])
-        if (v.age && v.id?.startsWith('arp:')) v.gate = Math.min(v.gate, v.age)
-      for (const h of this.hits)
-        if (h.track === run.track && h.age && h.key?.id.startsWith('arp:')) h.cut = Math.min(h.cut, h.age)
-    }
+    if (!run.cell) this.releasePulse(run.track)
     if (!this.runs.some((r) => r.track === run.track)) this.arpSteps[run.track] = -1
+  }
+  private releasePulse(track: number) {
+    // Release even a slow, latched pulse when its chord is replaced.
+    for (const v of this.synths[track]?.voices ?? [])
+      if (v.age && v.id?.startsWith('arp:')) v.gate = Math.min(v.gate, v.age)
+    for (const h of this.hits)
+      if (h.track === track && h.age && h.key?.id.startsWith('arp:')) h.cut = Math.min(h.cut, h.age)
   }
   unlatch() {
     for (const run of [...this.runs]) if (!run.cell) this.drop(run)
@@ -285,29 +350,16 @@ export class Engine {
     const { clock, track, cell, keys, column, end } = run
     const { arp } = this.song.tracks[track]
     const beat = (this.rate * 60) / this.song.bpm
-    this.arpSteps[track] = clock.step(arp, cell ? column : 0)
-    const hit = clock.strike(
-      arp,
-      cell?.notes ?? keys.map((k) => k.note),
-      beat,
-      cell ? column : 0,
-      this.song.swing,
-      end,
-    )
-    if (!cell && this.playing && this.step >= 0) {
-      // A live attack is immediate. Align subsequent notes to the transport,
-      // including when a chord starts off the beat or the tempo changes.
-      const period = arpInterval(arp, 0, 0, 0)
-      const swung = period === 0.25 || period === 0.125
-      const phase = 1 - this.remaining / this.duration
-      const at = swung
-        ? (this.step + phase) / 4
-        : this.step / 4 + (this.step % 2 ? this.song.swing : 0) / 4 + (phase * this.duration) / beat
-      const next = (Math.floor(at / period + 0.2) + 1) * period
-      const swingOffset = (x: number) => Math.min(x % 0.5, 0.5 - (x % 0.5)) * this.song.swing
-      const wait = next - at + (swung ? swingOffset(next) - swingOffset(at) : 0)
-      clock.next = run.age + wait * beat
-      if (hit) hit.duration = wait * beat * arp.gate
+    this.arpOrigins[track] = column
+    this.arpSteps[track] = clock.step(arp, column)
+    const hit = clock.strike(arp, cell?.notes ?? keys.map((k) => k.note), beat, column, this.song.swing, end)
+    if (!cell && clock.pulse === 1 && this.playing && this.step >= 0) {
+      // Play the first hit immediately. Place subsequent pulses relative to
+      // the same snapped step as Notes + FX, including a pickup before A1.
+      const early = column === (this.step + 1) % 16
+      const offset = this.remaining + 1 - (early ? 0 : this.duration)
+      clock.next += clamp(offset, -clock.next * 0.8, this.duration)
+      if (hit) hit.duration = clock.next * arp.gate
     }
     if (!hit) return
     const key = keys[hit.source]
@@ -385,18 +437,23 @@ export class Engine {
     })
     return expression
   }
+  stopPreview(track: number) {
+    for (const h of this.hits) if (h.track === track && !h.sequenced) h.cut = Math.min(h.cut, h.age)
+  }
   monitor(track: number, pattern: number, column: number) {
     // Ignore late messages when the render thread already crossed the boundary.
     if (!this.playing || column !== (this.step + 1) % 16) return
-    const next = this.song.chain
-      ? patternIndex(this.pattern + (column === 0 && this.step === 15 ? 1 : 0))
-      : this.song.pattern
+    const order = patternOrder(this.song)
+    const next = order[(this.bar + (column === 0 && this.step === 15 ? 1 : 0)) % order.length]
     if (pattern === next) this.monitored |= 1 << track
   }
-  advance() {
+  advance(frame = 0) {
     const s = this.song
-    if (this.step === 15 && s.chain) this.pattern = patternIndex(this.pattern + 1)
-    if (!s.chain) this.pattern = s.pattern
+    if (this.step === 15) {
+      const order = patternOrder(s)
+      this.bar = (this.bar + 1) % order.length
+      this.pattern = order[this.bar]
+    }
     this.step = (this.step + 1) % 16
     this.duration = stepDuration(s.bpm, s.swing, this.step) * this.rate
     this.remaining += this.duration
@@ -413,7 +470,7 @@ export class Engine {
       this.click = 0.32
       this.clickHz = this.step === 0 ? 1660 : 1140
     }
-    this.onStep?.(this.step, this.pattern, mask)
+    this.onStep?.(this.step, this.pattern, mask, frame, this.bar)
   }
   mask = 0
   trigger() {
@@ -425,7 +482,17 @@ export class Engine {
       const track = this.song.tracks[t]
       if (track.arp.on && playsNotes(track, cell)) {
         const end = (gateSeconds(this.song, this.step, cell.gate) * this.rate) / cell.repeats
-        this.runs.push({ clock: new ArpClock(), end, age: 0, column: this.step, track: t, cell, keys: [] })
+        const curves = cell.aftertouch?.map((curve) => curve && new Expression(curve))
+        this.runs.push({
+          clock: new ArpClock(),
+          end,
+          age: 0,
+          column: this.step,
+          track: t,
+          cell,
+          curves,
+          keys: [],
+        })
       } else if (playsNotes(track, cell))
         for (let i = 0; i < cell.notes.length; i++)
           this.note(
@@ -451,6 +518,15 @@ export class Engine {
         this.step + 1 - this.remaining / this.duration,
       )
     this.tiltNow += (this.tilt - this.tiltNow) * 0.045
+    // Shared destinations follow the whole chord even between arp strikes.
+    // Each voice still gets its own pitch, pan and volume expression.
+    for (const run of this.runs) {
+      const m = this.mods[run.track]
+      for (const key of run.keys) m.chordTarget = Math.max(m.chordTarget, key.pressure)
+      if (this.playing && run.curves)
+        for (const curve of run.curves)
+          if (curve) m.chordTarget = Math.max(m.chordTarget, curve.read(run.age - 1, run.end))
+    }
     for (let t = 0; t < synthCount; t++)
       this.synths[t].control(s.parts[t], s.tracks[t], this.beat, this.rate, this.bend, this.mod, this.tiltNow)
     for (let t = synthCount; t < this.mods.length; t++) {
@@ -465,19 +541,36 @@ export class Engine {
     }
     for (let t = synthCount; t < this.mods.length; t++) {
       const m = this.mods[t]
-      if (m.pressure) m.applyPressure(s.tracks[t].aftertouch, m.pressure)
+      m.applyPressure(s.tracks[t].aftertouch, m.pressure, this.rate)
     }
     for (const t of this.active) this.racks[t]!.control(s.tracks[t].rack, this.mods[t].values)
   }
-  render(left: Float32Array, right: Float32Array, stems?: Float32Array[]) {
+  render(left: Float32Array, right: Float32Array, stems?: Float32Array[], capture?: Float32Array) {
     const s = this.song,
       rate = this.rate,
       beatInc = s.bpm / (60 * rate)
     // Only the export worker requests interleaved, post-insert stereo tracks.
     if (stems) for (const stem of stems) stem.fill(0)
+    let captured = 0
     for (let i = 0; i < left.length; i++) {
+      const count = this.leadIn
+      if (count) {
+        if (count.frames <= 0) {
+          this.onCount?.(count.id, count.beats)
+          if (!count.beats) {
+            this.cancelCount()
+            if (count.transport) this.start(!count.fromStart && s.chain && this.step >= 0 ? this.bar : 0)
+          } else {
+            this.click = 0.32
+            this.clickHz = count.beats === 4 ? 1660 : 1140
+            count.beats--
+            count.frames += (60 * rate) / s.bpm
+          }
+        }
+        count.frames--
+      }
       if (this.playing) {
-        if (this.remaining <= 0) this.advance()
+        if (this.remaining <= 0) this.advance(i)
         if (this.tick < 12 && this.remaining <= this.duration * (1 - this.tick / 12)) this.trigger()
         this.remaining--
       }
@@ -567,6 +660,12 @@ export class Engine {
         }
       }
       this.output.process(l, r, s.bpm)
+      // Capture the post-Punch bus at the normal export level. The click
+      // and speaker volume belong only to the monitor path.
+      if (capture && !this.leadIn) {
+        capture[captured++] = Math.tanh(defaultVolume * 1.42 * this.output.left)
+        capture[captured++] = Math.tanh(defaultVolume * 1.42 * this.output.right)
+      }
       let click = 0
       if (this.click > 0.0001) {
         click = this.click * Math.sin((tau * this.clickHz * this.beat) / (beatInc * rate))
@@ -577,5 +676,6 @@ export class Engine {
       right[i] = Math.tanh(this.gain * (this.output.right + click))
       this.beat += beatInc
     }
+    return captured
   }
 }

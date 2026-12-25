@@ -116,6 +116,19 @@ test('rolling variations changes only the requested track and pattern', () => {
   assert.deepEqual(song, original)
 })
 
+test('Vary uses the song’s pitches on empty lanes and keeps generated bass in C2–B2', () => {
+  const song = preset()
+  for (const rows of song.patterns)
+    for (const track of [0, 1, 6]) rows[track].fill(null)
+  song.patterns[1][1][0] = { ...makeStep(47), notes: [47, 50, 54] }
+  vary(song, 0, 0, 3, 0)
+  for (const step of song.patterns[0][0].filter(Boolean)) assert.ok([11, 2, 6].includes(step.notes[0] % 12))
+  for (const [part, octave] of [[0, 3], [0, 4], [1, 2]]) {
+    vary(song, 0, part, octave)
+    for (const step of song.patterns[0][1].filter(Boolean)) assert.ok(step.notes[0] >= 36 && step.notes[0] < 48)
+  }
+})
+
 test('a melodic variation preserves chord intervals, rhythm and expression', () => {
   const song = preset()
   const row = song.patterns[0][0]

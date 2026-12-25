@@ -3,15 +3,29 @@ import { clamp, makeStep, playsNotes, sampleRoot, synthCount, type Pattern, type
 const pick = <T>(values: T[]) => values[Math.floor(Math.random() * values.length)]
 const scale = [0, 3, 5, 7, 10, 12, 15]
 
-function generate(row: Pattern[number], track: number, root: number, melodic: boolean) {
+// Borrow pitch classes from the arrangement when filling an empty lane.
+// Ignore one-shot root notes, which would otherwise add C to every song.
+function pitchClasses(song: Song) {
+  const notes = new Set<number>()
+  for (const rows of song.patterns)
+    rows.forEach((row, t) => {
+      for (const step of row)
+        if (step && playsNotes(song.tracks[t], step))
+          for (const note of step.notes) notes.add(note % 12)
+    })
+  return notes.size ? [...notes] : undefined
+}
+
+function generate(row: Pattern[number], track: number, root: number, melodic: boolean, palette?: number[]) {
+  const intervals = palette ?? (track === 1 ? scale.slice(0, 4) : scale)
   for (let i = 0; i < row.length; i++) {
     if (track === 1) {
-      const note = makeStep(root - 24 + pick(scale.slice(0, 4)), 0.88)
+      const note = makeStep(36 + pick(intervals), 0.88)
       note.gate = i % 4 === 0 ? 2.6 : 0.6
       row[i] = i % 4 === 0 || Math.random() < 0.14 ? note : null
     } else if (melodic) {
       const base = track < synthCount ? root : sampleRoot
-      row[i] = !i || Math.random() < 0.42 ? makeStep(base + pick(scale), 0.6 + Math.random() * 0.36) : null
+      row[i] = !i || Math.random() < 0.42 ? makeStep(base + pick(intervals), 0.6 + Math.random() * 0.36) : null
     } else {
       const odds = [
         i % 4 === 0 ? 0.94 : 0.09,
@@ -39,7 +53,7 @@ export function vary(song: Song, pattern: number, part: number, octave: number, 
   }
   const row = rows[track]
   const melodic = playsNotes(song.tracks[track])
-  if (!row.some(Boolean)) return generate(row, track, root, melodic)
+  if (!row.some(Boolean)) return generate(row, track, root, melodic, melodic ? pitchClasses(song) : undefined)
   if (melodic) {
     const cells = row.filter((cell) => cell !== null)
     const palette = [...new Set(cells.map((cell) => cell.notes[0]))]

@@ -1,3 +1,4 @@
+import { TipsButton } from './Tips.tsx'
 import { lfoValue, lfoShapes, lfoColors } from './modulation.ts'
 import { instrument, patchNames } from './patches.ts'
 import { basicPosition, basicShapes, isBasic, morphWave, noiseWave, pulseWave, sineWave } from './basic.ts'
@@ -367,8 +368,8 @@ export function Table() {
             caption={partName + ' sound'}
             group={
               <>
-                <optgroup label="Reset synth and effects">
-                  <option value={-1}>Init</option>
+                <optgroup label="Resets this synth, effects and aftertouch">
+                  <option value={-1}>Init · New sound</option>
                 </optgroup>
                 {patchIndex < 0 && (
                   <option hidden disabled value={patchNames.length}>
@@ -422,7 +423,7 @@ function VoiceMode() {
         }
       />
       {mode === 'Poly' ? (
-        <span>Drag the handles</span>
+        <span className="handles-hint">Drag the handles</span>
       ) : (
         <div className="voice-glide">
           <Slider label="Glide" value={p.glide ?? 0} set={(v) => (p.glide = v)} reset={0.09}
@@ -694,6 +695,7 @@ export function ModGraph() {
             <RouteButton index={index} />
           </>
         )}
+        {tab < 2 && <TipsButton topic={tab ? 'Attack' : 'Cutoff'} />}
       </div>
     </div>
   )

@@ -1,12 +1,21 @@
-import { makeStep, patternIndex, playsNotes, stepDuration, type Song, type Step, type Track } from './model.ts'
+import {
+  makeStep,
+  patternIndex,
+  playsNotes,
+  stepDuration,
+  type Song,
+  type Step,
+  type Track,
+} from './model.ts'
 
 // Allow a little more room for playing behind the beat than ahead of it.
 // The short and long halves of a swung beat each have their own window.
-export function recordPosition(song: Song, pattern: number, step: number, elapsed: number) {
+export function recordPosition(song: Song, pattern: number, step: number, elapsed: number, bar = 0) {
   if (!song.chain) pattern = song.pattern
   if (step < 0) return { pattern, column: 0 }
   if (elapsed < 0.6 * stepDuration(song.bpm, song.swing, step)) return { pattern, column: step }
-  if (step === 15 && song.chain) pattern = patternIndex(pattern + 1)
+  if (step === 15 && song.chain)
+    pattern = song.order ? song.order[(bar + 1) % song.order.length] : patternIndex(pattern + 1)
   return { pattern, column: (step + 1) % 16 }
 }
 

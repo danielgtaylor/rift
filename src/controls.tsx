@@ -1,6 +1,6 @@
+import { TipsButton } from './Tips.tsx'
 import { createSlider, type SliderOptions } from '../vmkit/web/slider.ts'
 import { dragPointer, parameter, position } from '../vmkit/web/controls.ts'
-import { X } from 'lucide-react'
 import {
   ModRings,
   useModulation,
@@ -12,14 +12,16 @@ import {
   available,
 } from './Routing.tsx'
 import { useLayoutEffect, useRef, type ReactNode, type CSSProperties, type PointerEvent as PE } from 'react'
-import { ChevronDown, Power } from 'lucide-react'
+import { ChevronDown, Power, X } from 'lucide-react'
 import { clamp, pct } from './model.ts'
+import { pulseWidth, holdSamples } from './basic.ts'
 import { touch } from './layout.ts'
 import { destinations, lfoColors, type ModSource } from './modulation.ts'
 import { changed, mark, gesture, wheelEdit, edit, selectedTrack, state as s, notify } from './store.ts'
 
 export const tint = (color: string) => ({ '--accent': color }) as CSSProperties
-interface Param {
+export interface Param {
+  knobUnit?: '°' | 'width' | 'hold' | 'Hz' | 'ms' | 'st' | 'division'
   slot?: number
   label: string
   value: number
@@ -42,8 +44,127 @@ export function drag(
   e.preventDefault()
   dragPointer(e.currentTarget, e.nativeEvent, move, end)
 }
+const tips: Record<string, string> = {
+  Position: 'Move through the wavetable to change the tone. Try a slow sweep while holding a note.',
+  Warp: 'Bend the wave shape to bring out different harmonics.',
+  Cutoff: 'Sets the filter edge. With a low-pass filter, turn down to soften bright frequencies.',
+  Resonance: 'Emphasize the frequencies near cutoff. Turn up for a more pronounced sweep.',
+  Attack: 'How long a note takes to reach full volume. Try 10 ms for a pluck.',
+  Decay: 'How quickly the sound falls from its peak to the sustain level.',
+  Sustain: 'The level held while a key stays down. Set it to zero for a short hit.',
+  Release: 'How long the sound fades after you lift a key.',
+  'Env Amt': 'Let the envelope sweep the filter as the note plays.',
+  Unison: 'Stack several voices on each note for a wider sound.',
+  Detune: 'Spread the pitches of stacked voices slightly apart.',
+  Tune: 'Shift pitch in semitones. Twelve steps make an octave.',
+  Drive: 'Push the signal harder for extra grit.',
+  Mix: 'Blend the effect with the original sound.',
+  Rate: 'Choose how fast the modulation repeats in time with the beat.',
+  Depth: 'Set how far the modulation moves assigned controls.',
+  Phase: 'Change where in the cycle the wave starts.',
+  Smooth: 'Soften sudden changes between values.',
+}
+
+export function KnobEditor() {
+  const p = s.knob!
+  const { label, value, min = 0, max = 1, step, format = pct } = p
+  const menu = p.knobUnit === 'division'
+  const unit = p.knobUnit === 'width' ? '%' : p.knobUnit === 'hold' ? '×' : (p.knobUnit ?? (step ? '' : '%'))
+  const scale = unit === 'ms' ? 1000 : unit === '°' ? 360 : unit === '%' ? 100 : 1
+  const toDisplay = (v: number) => {
+    if (p.knobUnit === 'hold') return holdSamples(v)
+    const x = p.knobUnit === 'width' ? pulseWidth(v) : v
+    return Number((x * scale).toFixed(4))
+  }
+  const close = () => {
+    s.dialog = ''
+    s.knob = null
+    notify()
+  }
+  return (
+    <div className="backdrop" onPointerDown={close}>
+      <div
+        role="dialog"
+        aria-label={'Set ' + label}
+        className="dialog knob-editor"
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        <header>
+          <h2>{label}</h2>
+          <div className="spacer" />
+          {(label === 'Cutoff' || label === 'Resonance' || label === 'Attack' || label === 'Mix') && (
+            <TipsButton topic={label === 'Mix' ? 'FX mix' : label} />
+          )}
+          <button title="Close" aria-label={'Close ' + label} onClick={close}>
+            <X />
+          </button>
+        </header>
+        {tips[label] && <p>{tips[label]}</p>}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            const x = Number(new FormData(e.currentTarget).get('value'))
+            const v =
+              p.knobUnit === 'width'
+                ? (x - 5) / 45
+                : p.knobUnit === 'hold'
+                  ? Math.sqrt((x - 1) / 63)
+                  : x / scale
+            if (!Number.isFinite(v)) return
+            if (x !== toDisplay(value)) edit(() => p.set(clamp(v, min, max)))
+            close()
+          }}
+        >
+          <label>
+            {menu ? (
+              <select aria-label={label} name="value" defaultValue={value}>
+                {Array.from({ length: max + 1 }, (_, i) => (
+                  <option key={i} value={i}>
+                    {format(i)}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <>
+                <input
+                  aria-label={label}
+                  autoFocus
+                  onFocus={(e) => e.target.select()}
+                  type="number"
+                  inputMode={min < 0 ? 'text' : 'decimal'}
+                  required
+                  min={toDisplay(min)}
+                  max={toDisplay(max)}
+                  step={step || p.knobUnit === 'hold' ? 1 : 'any'}
+                  name="value"
+                  defaultValue={toDisplay(value)}
+                />
+                <span>{unit}</span>
+              </>
+            )}
+          </label>
+          <button type="submit" className="primary">
+            Set
+          </button>
+        </form>
+        {!menu && (
+          <small>
+            {toDisplay(min)} – {toDisplay(max)} {unit} ·{' '}
+            {touch ? 'Drag up or down to adjust' : 'Shift + drag for fine control'}
+          </small>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export function Knob(p: Param) {
   const { label, value, set, min = 0, max = 1, log, format = pct, reset = 0.5 } = p
+  const open = () => {
+    s.knob = p
+    s.dialog = 'knob'
+    notify()
+  }
   const curve = log ? 'log' : 'linear'
   const fraction = position(value, min, max, curve)
   const motion = useModulation(p.slot, fraction)
@@ -63,14 +184,33 @@ export function Knob(p: Param) {
       {...destination(p.slot)}
       className="knob"
       style={p.color ? tint(p.color) : undefined}
-      title={p.title || label + ' · Drag up or scroll · Shift for fine control · Double-click to reset'}
+      title={
+        p.title ||
+        [
+          label,
+          tips[label],
+          'Drag up or scroll · Shift for fine control · Tap the value to edit · Double-click the dial to reset',
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      }
       onPointerDown={(e) => {
         if (e.button !== 0) return
         const begin = gesture()
-        let last = value
+        let last = value,
+          prior = 0,
+          f = fraction
+        let vertical: boolean | undefined
         drag(e, (x, y, ev) => {
-          // Back at the start is exactly the original value, also on a log scale.
-          const next = x === y ? value : at(fraction + (x - y) / (ev.shiftKey ? 800 : 150))
+          // A diagonal must not add two axes. Prefer vertical unless the intent is clearly horizontal.
+          if (vertical === undefined) {
+            if (Math.max(Math.abs(x), Math.abs(y)) < 3) return
+            vertical = Math.abs(y) * 1.6 >= Math.abs(x)
+          }
+          const distance = vertical ? -y : x
+          f += (distance - prior) / (ev.shiftKey ? 800 : 180)
+          prior = distance
+          const next = Math.abs(f - fraction) < 1e-9 ? value : at(f)
           if (next === last) return
           begin()
           last = next
@@ -95,6 +235,10 @@ export function Knob(p: Param) {
         )
       }}
       onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault()
+          return open()
+        }
         if (!e.key.startsWith('Arrow')) return
         e.preventDefault()
         const direction = /Up|Right/.test(e.key) ? 1 : -1
@@ -135,9 +279,19 @@ export function Knob(p: Param) {
         </div>
       </div>
       <span>{label}</span>
-      <b style={{ color: motion.liveColor }} title={motion.liveColor && 'Base ' + format(value)}>
+      <button
+        type="button"
+        className="knob-value"
+        tabIndex={-1}
+        aria-label={'Set ' + label}
+        onPointerDown={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => e.stopPropagation()}
+        onClick={open}
+        style={{ color: motion.liveColor }}
+        title={'Edit ' + label + ' · Base ' + format(value)}
+      >
         {motion.liveColor ? pct(motion.value) : format(value)}
-      </b>
+      </button>
     </div>
   )
 }

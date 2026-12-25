@@ -192,15 +192,35 @@ export interface Song {
   volume: number
   pattern: number
   chain: boolean
+  order?: number[]
   parts: Patch[]
   tracks: Track[]
   patterns: Pattern[]
   pads: number[]
   punches?: PunchEvent[][]
 }
+export const maxBars = 16
+export function patternOrder(song: Song) {
+  if (!song.chain) return [song.pattern]
+  return song.order ?? patterns.map((_, i) => (song.pattern + i) % patterns.length)
+}
+export const loopTime = (bars: number, bpm: number) => (240 * bars) / bpm
+export const durationLabel = (seconds: number) => Number(seconds.toFixed(2)) + ' s'
+export function orderLabel(order: number[]) {
+  const groups: string[] = []
+  for (let i = 0; i < order.length;) {
+    const start = i++
+    while (order[i] === order[start]) i++
+    groups.push(patterns[order[start]] + (i - start > 1 ? ' ×' + (i - start) : ''))
+  }
+  return groups.join(' → ')
+}
+export const emptyBar = (song: Song, i: number) =>
+  !song.patterns[i].some((row) => row.some(Boolean)) && !song.punches?.[i]?.length
+
 // Fit the current loop to the visible keys, including the high C.
 export function keyboardOctave(song: Song, part: number, octaves = 1) {
-  const bars = song.chain ? song.patterns : [song.patterns[song.pattern]]
+  const bars = patternOrder(song).map((i) => song.patterns[i])
   const notes = bars.flatMap((bar) => bar[part].flatMap((cell) => cell?.notes ?? []))
   const score = (octave: number) => {
     const low = (octave + 1) * 12
@@ -459,6 +479,7 @@ export function upgradeSong(input: (Song | LegacySong) & Partial<RackSettings>):
             }
           : makeRack()
       track.arp ??= makeArp()
+      track.arp.retrigger ??= false
       track.aftertouch ??= { on: true, routes: [] }
       if (track.chromatic !== undefined) return
       track.chromatic = false

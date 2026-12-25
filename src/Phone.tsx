@@ -19,7 +19,7 @@ export function PatternMonitor() {
   const pattern = activePattern()
   return (
     <button className="mini-grid" aria-label="Show playing pattern" onClick={() => switchPage('Sequencer')}>
-      {s.notice && <strong role="status">{s.notice}</strong>}
+      {s.notice && <strong>{s.notice}</strong>}
       <b>{patterns[pattern]}</b>
       <span>
         {s.song.patterns[pattern].map((lane, t) =>

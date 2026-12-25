@@ -97,6 +97,10 @@ export function lfoValue(l: Lfo, cycle: number) {
       return l.steps[Math.floor(u * l.steps.length)]
   }
 }
+function smoothPressure(value: number, target: number, rate: number) {
+  const delta = target - value
+  return Math.abs(delta) < 0.00001 ? target : value + delta * Math.min(1, (16 / rate) * 145)
+}
 // Note-specific routes stay on the voice, including during a release.
 // Shared controls (filter, oscillator settings and racks) follow the
 // strongest held contact on this track.
@@ -117,7 +121,7 @@ export class Expression {
   gain = 1
   pitch = 0
   pan = 0
-  update(source: ModSource, rate: number, frame: number, gate: number) {
+  read(frame: number, gate: number) {
     // Advance once per recorded point, then smooth just like live pressure.
     if (frame >= gate) this.target = 0
     else if (this.curve) {
@@ -125,11 +129,11 @@ export class Expression {
       while (this.next < this.curve.length && this.curve[this.next][0] <= position)
         this.target = this.curve[this.next++][1]
     }
-    const seconds = 16 / rate
+    return this.target
+  }
+  update(source: ModSource, rate: number, frame: number, gate: number) {
+    this.pressure = smoothPressure(this.pressure, this.read(frame, gate), rate)
     const age = frame / rate
-    const delta = this.target - this.pressure
-    this.pressure =
-      Math.abs(delta) < 0.00001 ? this.target : this.pressure + delta * Math.min(1, seconds * 145)
     this.gain = 1
     this.pitch = this.pan = 0
     if (!source.on || !this.pressure) return
@@ -148,7 +152,12 @@ export class Modulation {
   cycles = [0, 0]
   output = [0, 0]
   pressure = 0
-  applyPressure(source: ModSource, pressure: number) {
+  chordTarget = 0
+  private chordPressure = 0
+  applyPressure(source: ModSource, pressure: number, rate: number) {
+    this.chordPressure = smoothPressure(this.chordPressure, this.chordTarget, rate)
+    this.chordTarget = 0
+    pressure = Math.max(pressure, this.chordPressure)
     this.pressure = pressure
     if (!source.on || !pressure) return
     for (const r of source.routes) {

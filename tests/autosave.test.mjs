@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { IDBFactory } from 'fake-indexeddb'
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
 import { Autosaves } from '../src/autosave.ts'
 
 function database() {
@@ -60,8 +60,74 @@ test('old split autosave migrates with its latest edits, named projects survive 
   assert.equal(await reader.open(-1), undefined)
   const keys = (await db).transaction('sets').objectStore('sets').getAllKeys()
   await new Promise(resolve => { keys.onsuccess = resolve })
-  assert.equal(keys.result.length, 18) // 8 pairs, index, named project
+  assert.equal(keys.result.length, 20) // 8 pairs, index, named project, retained older pair
   assert.ok(keys.result.includes('keep'))
+  assert.deepEqual((await reader.olderCopy([])).clips, audio(1))
+})
+
+test('an older build can write a second draft without displacing the current project', async () => {
+  const db = database()
+  const current = new Autosaves(db)
+  await current.write(save('Current', audio(3)))
+  const store = (await db).transaction('sets', 'readwrite').objectStore('sets')
+  store.put({ ...save('Earlier', audio(1)), audioId: 'b' }, '')
+  store.put({ song: { name: 'Latest edit' }, audioId: 'b' }, 2)
+  const reader = new Autosaves(db)
+  const result = await reader.resume()
+  assert.equal(result.older, true)
+  assert.equal(await reader.olderName(), 'Latest edit')
+  assert.deepEqual(result.saved, save('Current', audio(3)))
+  const recovered = await reader.olderCopy(['Latest edit (recovered)'])
+  assert.deepEqual(recovered, save('Latest edit (recovered 2)', audio(1)))
+  recovered.clips[7][0] = 0
+  assert.deepEqual(await reader.olderCopy([]), save('Latest edit (recovered)', audio(1)))
+  assert.deepEqual((await reader.resume()).saved, result.saved)
+  const update = (await db).transaction('sets', 'readwrite').objectStore('sets')
+  update.put({ song: { name: 'Stale edit' }, audioId: 'a' }, 2)
+  assert.equal(await reader.olderName(), 'Earlier')
+  assert.equal((await reader.olderCopy([])).song.name, 'Earlier (recovered)')
+})
+
+test('an incomplete branch never hides the next good save or deletes the original records', async () => {
+  const db = database()
+  await new Autosaves(db).write(save('intact', audio(3)))
+  await new Autosaves(db).write(save('unfinished', audio(2)))
+  const store = (await db).transaction('sets', 'readwrite').objectStore('sets')
+  store.delete(['clips', -2])
+  store.put(save('old'), '')
+  store.put(save('named'), 'named')
+  const fallback = await new Autosaves(db).resume()
+  assert.deepEqual(fallback.saved, save('intact', audio(3)))
+  assert.equal(fallback.skipped, 1)
+  assert.equal(fallback.older, true)
+  assert.deepEqual(fallback.others, [])
+  ;(await db).transaction('sets', 'readwrite').objectStore('sets').delete(-1)
+  const older = await new Autosaves(db).resume()
+  assert.equal(older.saved.song.name, 'old')
+  assert.equal(older.skipped, 2)
+  const keys = (await db).transaction('sets').objectStore('sets').getAllKeys()
+  await new Promise(resolve => { keys.onsuccess = resolve })
+  assert.deepEqual(keys.result, [-2, 6, '', 'named', ['clips', -1]])
+})
+
+test('a failed read skips the broken branch even after saving new edits', async (t) => {
+  const db = database()
+  await new Autosaves(db).write(save('working', audio(1)))
+  await new Autosaves(db).write(save('unreadable', audio(2)))
+  const get = IDBObjectStore.prototype.get
+  const fault = t.mock.method(IDBObjectStore.prototype, 'get', function (key) {
+    const request = get.call(this, key)
+    if (key === -2) this.transaction.abort()
+    return request
+  })
+  const editor = new Autosaves(db)
+  const fallback = await editor.resume()
+  fault.mock.restore()
+  assert.equal(fallback.skipped, 1)
+  assert.deepEqual(fallback.saved, save('working', audio(1)))
+  assert.deepEqual(await editor.write(save('edited', audio(3))), [])
+  assert.deepEqual(await editor.open(-2), save('unreadable', audio(2)))
+  assert.deepEqual((await new Autosaves(db).resume()).others.map(d => d.name), ['unreadable'])
 })
 
 test('simultaneous switches merge earlier drafts and prune only the oldest', async () => {

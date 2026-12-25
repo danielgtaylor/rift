@@ -12,6 +12,7 @@ export function makeArp() {
     octaves: 1,
     gate: 0.6,
     latch: false,
+    retrigger: false,
     rhythm: Array<number>(16).fill(1), // 0 rest, 1 normal, 2 accent
   }
 }
@@ -54,9 +55,9 @@ export function arpTone(arp: Arp, pool: ReturnType<typeof arpPool>, index: numbe
   return pool[index % n]
 }
 
-// Follow the bar across chord changes. Pitch order restarts with the chord.
+// The start setting affects the rhythm. Pitch order always restarts with the chord.
 export function rhythmStart(arp: Arp, column: number) {
-  return Math.floor((column * pulses[arp.rate]) / 4) % 16
+  return arp.retrigger ? 0 : Math.floor((column * pulses[arp.rate]) / 4) % 16
 }
 
 export class ArpClock {

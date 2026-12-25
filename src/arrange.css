@@ -1,0 +1,133 @@
+.dialog.chain-editor {
+  max-height: calc(100dvh - 24px);
+  overscroll-behavior: contain;
+}
+.chain-editor .chain-info {
+  margin: 6px 0;
+}
+.chain-editor .chain-info button {
+  min-width: 44px;
+  min-height: 36px;
+}
+.chain-editor .chain-timeline {
+  margin: 0 0 8px;
+}
+.chain-editor .chain-timeline button:hover {
+  background: #264849;
+  color: white;
+}
+.chain-editor .chain-timeline button[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 2px var(--aqua);
+  border-color: var(--aqua);
+}
+.chain-editor .chain-timeline button[aria-current='true'] small {
+  color: var(--aqua);
+  text-decoration: underline;
+}
+.chain-editor .chain-timeline button:focus-visible {
+  outline-color: white;
+}
+.bar-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.3fr 1.1fr;
+  gap: 5px;
+  margin-bottom: 12px;
+}
+.bar-actions .soft,
+.chain-editor .chain-choices .soft {
+  padding-inline: 2px;
+}
+.bar-actions button,
+.chain-guide button {
+  min-height: 42px;
+}
+.bar-actions button:last-child {
+  color: #ffb2b6;
+}
+.bar-keys {
+  display: block;
+  color: #abb8ca;
+  margin-top: -8px;
+}
+.touch .bar-keys {
+  display: none;
+}
+.chain-guide {
+  margin: 10px 0 14px;
+  border-block: 1px solid #343c49;
+  color: #c1cbd9;
+}
+.chain-guide summary {
+  padding: 12px 0;
+  font-weight: 600;
+  color: var(--aqua);
+  cursor: pointer;
+}
+.chain-guide ol {
+  margin: 0 0 12px;
+  padding-left: 1.45em;
+  line-height: 1.45;
+}
+.chain-guide li + li {
+  margin-top: 6px;
+}
+.chain-guide b {
+  color: var(--ink);
+}
+.chain-guide button {
+  margin-bottom: 12px;
+  width: 100%;
+}
+@media (max-width: 420px) {
+  .chain-editor .chain-timeline {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .bar-actions button {
+    font-size: 12px;
+  }
+}
+.export-options .export-length {
+  margin-bottom: 0;
+}
+.export-options .arrange-link {
+  margin-inline-start: 10px;
+  min-height: 32px;
+  color: var(--aqua);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.export-options .export-limit {
+  margin: 0 0 5px;
+}
+.export-ending {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 4px;
+}
+.export-ending button {
+  flex-shrink: 0;
+  white-space: nowrap;
+  min-height: 40px;
+  padding-inline: 10px;
+}
+.export-ending button[aria-pressed='true'] {
+  color: var(--aqua);
+  background: #18302f;
+  border-color: #2e635f;
+}
+.export-ending small {
+  margin: 0 0 0 4px;
+}
+@media (max-width: 480px) {
+  .export-ending {
+    flex-wrap: wrap;
+  }
+  .export-ending button {
+    flex: 1;
+    min-height: 44px;
+  }
+  .export-ending small {
+    flex-basis: 100%;
+  }
+}

@@ -92,6 +92,9 @@ export class Stack {
       new Section(rate, 5400, 0.58, 'low'),
     ]
   }
+  reset() {
+    for (const section of [this.boost, this.coupling, ...this.cabinet]) section.z1 = section.z2 = 0
+  }
   run(x: number) {
     // Tighten the bass before the asymmetric preamp. Driving the root and
     // fifth together creates the intermodulation of a distorted power chord.

@@ -67,7 +67,12 @@ function Glyph({ id, x = 0, y = 0, mix = 0 }: { id: number; x?: number; y?: numb
       {id === 4 && (mix || x || y) ? (
         <g transform={'translate(19 14) scale(' + (0.8 + x * 0.19) + ' ' + (0.82 + y * 0.16) + ')'}>
           <path d="M-19 0 Q-7 -16 0 -10 Q7 -16 19 0 Q0 24 -19 0Z" />
-          <ellipse rx={10 + 5 * x} ry={2 + (1 - Math.abs(x)) * 4 + mix * 2} fill="currentColor" stroke="none" />
+          <ellipse
+            rx={10 + 5 * x}
+            ry={2 + (1 - Math.abs(x)) * 4 + mix * 2}
+            fill="currentColor"
+            stroke="none"
+          />
         </g>
       ) : (
         <path d={icons[id]} />
@@ -78,14 +83,13 @@ function Glyph({ id, x = 0, y = 0, mix = 0 }: { id: number; x?: number; y?: numb
 
 export function PunchPads() {
   const replay = useSyncExternalStore(audio.subscribeVisual, () => audio.visual.punch?.index)
+  const hint = s.countdown ? 'Ready' : s.recording ? 'Recording' : touch ? 'Drag' : 'Drag + press'
   return (
     <section className="panel punches">
       <h2>
         <Zap /> Punch FX
         <span className="spacer" />
-        <small>
-          {replay !== undefined ? punchNames[replay] : s.recording ? 'Recording' : touch ? 'Drag' : 'Drag + press'}
-        </small>
+        <small>{replay !== undefined ? punchNames[replay] : hint}</small>
       </h2>
       <div className="pads">
         {s.song.pads.map((_, i) => (
@@ -192,6 +196,10 @@ function PunchPad({ i }: { i: number }) {
           mix={dragging ? point.mix : replay?.mix}
         />
         <span>{punchNames[id]}</span>
+        <small className="punch-axes">
+          <span>↔ {horizontal}</span>
+          <span>↕ {vertical}</span>
+        </small>
         {replay && (
           <i
             className="punch-replay"

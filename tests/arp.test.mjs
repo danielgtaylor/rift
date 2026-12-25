@@ -61,6 +61,44 @@ test('live arp plays while stopped, follows pressure, latches and releases on pa
   assert.equal(engine.hits.length, 0)
 })
 
+test('repeating a latched pitch refreshes its velocity without growing the chord', () => {
+  const song = newBeat()
+  Object.assign(song.tracks[0].arp, { on: true, latch: true })
+  const e = new Engine(song, rate)
+  e.note(60, 0.8, 'root')
+  for (const velocity of [0.3, 0.5, 0.9]) {
+    e.note(64, velocity, 'third')
+    e.off('third')
+  }
+  e.off('root')
+  assert.deepEqual(e.latched(0), [60, 64])
+  render(e, 2016)
+  assert.equal(voice(e).velocity, 0.9)
+})
+
+test('starting the beat preserves live voices, samples and Punch FX and re-clocks the arp', () => {
+  const song = newBeat()
+  song.tracks[1].arp.on = true
+  const e = new Engine(song, rate)
+  e.note(60, 0.8, 'lead')
+  e.note(48, 0.8, 'bass', Infinity, 1)
+  e.note(60, 0.8, 'pad', Infinity, 6)
+  e.hit(2, 0.7)
+  e.punches.press(4)
+  render(e, 128)
+  e.start()
+  render(e, 128)
+  assert.equal(voice(e).gate, Infinity)
+  assert.equal(voice(e).age, 256)
+  assert.equal(e.hits.filter((h) => h.age === 256).length, 2)
+  assert.equal(e.output.punch.index, 4)
+  assert.equal(e.synths[1].voices.filter((v) => v.age < v.gate).length, 1)
+  e.stop()
+  assert.equal(e.hits.length, 0)
+  assert.equal(e.output.punch.index, -1)
+  assert.equal(e.arpSteps[1], -1)
+})
+
 test('sequenced arps carry bends and pressure through rests, respect swing and stop on mute', () => {
   const song = newBeat()
   song.swing = 0.2
@@ -92,6 +130,39 @@ test('sequenced arps carry bends and pressure through rests, respect swing and s
   assert.deepEqual(chord.notes, [60, 64])
 })
 
+test('shared aftertouch follows live and recorded chords through arp rests on synths and pads', () => {
+  const song = newBeat()
+  for (const t of [0, 6]) {
+    const track = song.tracks[t]
+    track.aftertouch = { on: true, routes: [{ slot: 21, amount: 1 }] }
+    Object.assign(track.arp, { on: true, gate: 0.3 })
+    track.arp.rhythm[1] = 0
+    song.patterns[0][t][0] = { ...makeStep(60), notes: [60, 64], gate: 2, aftertouch: [null, [[0, 1]]] }
+  }
+  const e = new Engine(song, rate)
+  for (const t of [0, 6]) {
+    e.note(60, 0.8, 'root' + t, Infinity, t)
+    e.note(64, 0.8, 'third' + t, Infinity, t)
+    e.pressure('third' + t, 1)
+  }
+  const check = (held) => {
+    for (const t of [0, 6]) assert.ok(Math.abs(e.mods[t].values[21] - held) < 0.01)
+  }
+  render(e, 3000)
+  check(1)
+  for (const t of [0, 6]) {
+    e.off('third' + t)
+    e.off('root' + t)
+  }
+  render(e, 1000)
+  check(0)
+  e.start()
+  render(e, 3000)
+  check(1)
+  render(e, 2000)
+  check(0)
+})
+
 test('legato keeps envelope and phase, slides in pitch and returns to a held key', () => {
   const song = newBeat()
   initPart(song, 0)
@@ -110,6 +181,42 @@ test('legato keeps envelope and phase, slides in pitch and returns to a held key
   e.off('low')
   render(e, 2000)
   assert.equal(e.synths[0].voices.length, 0)
+})
+
+test('adjoining Legato steps connect even at fractional sample boundaries', () => {
+  for (const bpm of [120, 138]) {
+    const song = newBeat()
+    song.bpm = bpm
+    song.parts[0].mode = 'Legato'
+    for (let i = 0; i < 8; i++) song.patterns[0][0][i] = { ...makeStep(60 + i), gate: 1 }
+    const e = new Engine(song, rate)
+    e.start()
+    render(e, 1)
+    const phases = voice(e).phases
+    for (let i = 1; i < 8; i++) {
+      render(e, Math.ceil(e.remaining) + 1)
+      assert.equal(voice(e).note, 60 + i)
+      assert.equal(voice(e).phases === phases, true, 'step ' + i + ' at ' + bpm)
+    }
+  }
+})
+
+test('a Legato slide applies tilt once and keeps the final pitch during release', () => {
+  const song = newBeat()
+  Object.assign(song.parts[0], { mode: 'Legato', glide: 0.05 })
+  const e = new Engine(song, rate)
+  e.tilt = 12
+  e.note(60, 0.8, 'low')
+  render(e, 512)
+  const start = voice(e).pitch
+  e.note(64, 0.8, 'high')
+  render(e, 16)
+  assert.ok(Math.abs(voice(e).pitch / start - 1) < 0.001)
+  render(e, 1024)
+  e.off('low')
+  e.off('high')
+  render(e, 128)
+  assert.ok(Math.abs(voice(e).pitch / voice(e).frequency - 2) < 0.001)
 })
 
 test('old tracks load with arp off, JP and the resonant filters stay finite at extreme settings', () => {
@@ -177,4 +284,34 @@ test('trance gate uses drawn levels and Pump recovers between beats', async () =
   assert.ok(Math.abs(tick(0.25, 'Trance Gate') - 0.65) < 0.01)
   assert.ok(tick(0, 'Pump') < 0.01)
   assert.ok(tick(0.24, 'Pump') > 0.98)
+})
+
+test('Sync follows the bar rest and Retrigger starts on a hit, live and on playback', () => {
+  for (const retrigger of [false, true]) {
+    const song = newBeat()
+    const arp = song.tracks[0].arp
+    Object.assign(arp, { on: true, retrigger })
+    arp.rhythm[5] = 0
+    const e = new Engine(song, rate)
+    e.start()
+    render(e, 5 * 2000)
+    e.note(60, 0.9, 'live')
+    render(e, 16)
+    assert.equal(e.arpSteps[0], retrigger ? 0 : 5)
+    assert.equal(!!voice(e), retrigger)
+    e.stop()
+    song.patterns[0][0][5] = { ...makeStep(60), gate: 2 }
+    e.start()
+    render(e, 5 * 2000 + 16)
+    assert.equal(e.arpSteps[0], retrigger ? 0 : 5)
+    assert.equal(!!voice(e), retrigger)
+    render(e, 2000)
+    assert.equal(voice(e).note, 60)
+  }
+})
+
+test('older songs default each arp to Sync', () => {
+  const song = newBeat()
+  delete song.tracks[0].arp.retrigger
+  assert.equal(upgradeSong(song).tracks[0].arp.retrigger, false)
 })

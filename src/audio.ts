@@ -1,8 +1,10 @@
 import { saveFile as deliver, dataURL } from '../vmkit/web/files.ts'
 import { touch } from './layout.ts'
+import { padSamples } from './clip.ts'
 import { isClip } from './drums.ts'
 import type { Synth } from './synth.ts'
 import type { ExportKind } from './export.ts'
+import type { Ending } from './arrange.ts'
 import renderUrl from './render-worker.ts?worker&url'
 import { makeSample } from './sound.ts'
 import { padTables } from './wavetable.ts'
@@ -29,11 +31,12 @@ export function sampleData(id: number) {
 }
 const silent = () => ({
   arpSteps: [] as number[],
+  arpOrigins: [] as number[],
   held: [] as (number[] | undefined)[],
   glitches: [] as { cut: string; step: number }[],
   pressure: [] as number[],
   values: [] as Float32Array[],
-  heads: [] as { track: number; position: number; note?: number; pressure: number }[],
+  heads: [] as { preview: boolean; track: number; position: number; note?: number; pressure: number }[],
   punch: undefined as PunchEvent | undefined,
   parts: [] as ReturnType<Synth['visual']>[],
 })
@@ -50,8 +53,10 @@ class Audio {
   analyser?: AnalyserNode
   node?: AudioWorkletNode
   ready?: Promise<void>
+  onTrigger?: () => void
   onCapture?: (samples: Int16Array<ArrayBuffer>, done: boolean) => void
-  onStep?: (step: number, pattern: number, mask: number, when: number) => void
+  onCount?: (id: number, beats: number) => void
+  onStep?: (step: number, pattern: number, mask: number, when: number, bar: number) => void
   onError?: (message: string) => void
   song!: Song
   private micActive = false
@@ -86,10 +91,12 @@ class Audio {
     }
     node.port.onmessage = ({ data }) => {
       if (data.pcm) this.onCapture?.(data.pcm, data.done)
+      else if (data.triggered) this.onTrigger?.()
+      else if (data.count !== undefined) this.onCount?.(data.id, data.count)
       else if (data.display) {
         this.visual = data
         this.visualListeners.forEach((listener) => listener())
-      } else this.onStep?.(data.step, data.pattern, data.mask, data.when)
+      } else this.onStep?.(data.step, data.pattern, data.mask, data.when, data.bar)
     }
     this.analyser = context.createAnalyser()
     this.analyser.fftSize = 2048
@@ -140,7 +147,8 @@ class Audio {
     return this.ready
   }
   send(type: string, payload: object = {}) {
-    const playing = type === 'start' || type === 'resume' || type === 'note' || type === 'hit'
+    const playing =
+      type === 'start' || type === 'resume' || type === 'note' || type === 'hit' || type === 'count'
     if (type === 'metro') this.metro = (payload as { on: boolean }).on
     if (playing) {
       this.syncSession()
@@ -175,16 +183,9 @@ class Audio {
     await this.wake(false)
     // A captured sample can still be decoded if the live worklet stopped.
     const decoder = this.context ?? new OfflineAudioContext(1, 1, rate)
-    const buffer = await decoder.decodeAudioData(await blob.arrayBuffer())
-    if (buffer.duration > 60) throw Error('Please load a clip under 60 seconds.')
-    const mono = new Float32Array(buffer.length)
-    for (let c = 0; c < buffer.numberOfChannels; c++) {
-      const data = buffer.getChannelData(c)
-      for (let i = 0; i < data.length; i++) mono[i] += data[i] / buffer.numberOfChannels
-    }
-    return mono
+    return padSamples(await decoder.decodeAudioData(await blob.arrayBuffer()))
   }
-  export(song: Song, kind: ExportKind) {
+  export(song: Song, kind: ExportKind, repeats = 1, ending: Ending = 'loop') {
     return new Promise<void>((resolve, reject) => {
       const worker = new Worker(engineUrl, { type: import.meta.env.DEV ? 'module' : 'classic' })
       worker.onerror = (e) => {
@@ -199,13 +200,22 @@ class Audio {
       if (kind !== 'midi') {
         for (const { sample } of song.tracks) if (isClip(sample)) clips[sample] = samples[sample]
       }
-      worker.postMessage({ song, samples: clips, rate, kind })
+      worker.postMessage({ song, samples: clips, rate, kind, repeats, ending })
     })
   }
 }
 export const audio = new Audio()
 
+const desktopSave = (window as Window & { riftSave?: (name: string, data: ArrayBuffer) => Promise<boolean> })
+  .riftSave
+export const confirmsSave = !!(desktopSave || nativeShare)
 export function saveFile(file: Blob, name: string) {
-  return deliver(file, name, nativeShare && (async (blob, name) =>
-    nativeShare.postMessage({ name, data: (await dataURL(blob)).split(',')[1] })))
+  if (desktopSave)
+    return deliver(file, name, async (blob, filename) => desktopSave(filename, await blob.arrayBuffer()))
+  return deliver(
+    file,
+    name,
+    nativeShare &&
+      (async (blob, name) => nativeShare.postMessage({ name, data: (await dataURL(blob)).split(',')[1] })),
+  )
 }

@@ -1455,9 +1455,14 @@ header {
 }
 .project-actions {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(4, 1fr);
   gap: 8px;
   margin-bottom: 10px;
+}
+@media (max-width: 660px) {
+  .project-actions {
+    grid-template-columns: 1fr 1fr;
+  }
 }
 .project-actions button.soft {
   min-height: 42px;

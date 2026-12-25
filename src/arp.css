@@ -81,6 +81,16 @@
 .arp-panel .select:first-child {
   flex: 1.4;
 }
+.arp-panel .arp-clock .select {
+  flex: 0 0 110px;
+  color: var(--accent);
+}
+@media (max-height: 360px) {
+  .arp-panel {
+    gap: 5px;
+    padding-block: 8px;
+  }
+}
 .arp-panel input {
   flex: 1;
 }
@@ -170,16 +180,20 @@
   }
 }
 @media (max-height: 1050px) {
-  main:not(.touch) .octave:has(.write-mode):has(.arp-control) {
+  /* Keep each piano key under the same finger when Write opens or closes. */
+  main:not(.touch) .octave:has(.arp-control) {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     width: clamp(168px, 18vw, 236px);
     flex: none;
   }
-  main:not(.touch) .octave:has(.write-mode) .part-picker {
+  main:not(.touch) .octave:has(.arp-control) .part-picker {
     width: 100%;
   }
-  .octave:has(.write-mode) b {
+  main:not(.touch) .octave:has(.arp-control):not(:has(.write-mode)) .part-picker {
+    grid-column: 1 / -1;
+  }
+  .octave:has(.arp-control) b {
     font-size: 1em;
   }
 }

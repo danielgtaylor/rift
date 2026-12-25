@@ -7,7 +7,7 @@ if ('registerProcessor' in globalThis) {
   registerInstrument()
 } else {
   self.onmessage = ({ data }) => {
-    const file = exportFile(data.song, data.samples, data.rate, data.kind)
+    const file = exportFile(data.song, data.samples, data.rate, data.kind, data.repeats, data.ending)
     self.postMessage(file, { transfer: [file.bytes.buffer] })
   }
 }

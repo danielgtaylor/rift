@@ -29,13 +29,33 @@ async function read(store: IDBObjectStore, key: number): Promise<Saved | undefin
   const [song, clips] = await Promise.all([
     get<Omit<Saved, 'clips'>>(store, key), get<Saved['clips']>(store, audioKey(key)),
   ])
-  if (song && clips) return { ...song, clips }
+  if (song?.song && clips) return { ...song, clips }
+}
+
+// Some 1.9.0 builds can still write the former two-part autosave after a
+// newer build has created branches. Read both halves in the same transaction.
+async function readOlder(store: IDBObjectStore) {
+  const saved = await get<Saved & { audioId?: string }>(store, '')
+  if (saved?.audioId) {
+    const edits = await get<Omit<Saved, 'clips'> & { audioId: string }>(store, 2)
+    if (edits?.audioId === saved.audioId) Object.assign(saved, edits)
+  }
+  if (saved?.song && saved.clips) return saved
+}
+
+export function recoveredName(name: string, library: string[]) {
+  for (let i = 1; ; i++) {
+    const suffix = ' (recovered' + (i === 1 ? '' : ' ' + i) + ')'
+    const candidate = name.slice(0, 40 - suffix.length).trimEnd() + suffix
+    if (!library.includes(candidate)) return candidate
+  }
 }
 
 export class Autosaves {
   private connection: Promise<IDBDatabase>
   private current?: Branch
   private previous?: Saved['clips']
+  private unreadable = new Set<number>()
 
   constructor(connection: Promise<IDBDatabase>) {
     this.connection = connection
@@ -44,24 +64,54 @@ export class Autosaves {
   get key() { return this.current?.key }
 
   async resume(preferred?: number) {
-    const store = (await this.connection).transaction('sets').objectStore('sets')
+    const db = await this.connection
+    const open = () => db.transaction('sets').objectStore('sets')
+    let store = open()
     const entries = (await get<Branch[]>(store, indexKey)) ?? []
-    const latest = entries.find(entry => entry.key === preferred) ?? entries[0]
-    const others = entries.filter(entry => entry !== latest)
-    if (latest) {
-      const saved = await read(store, latest.key)
-      if (!saved) throw Error('Incomplete autosave')
+    const preferredEntry = entries.find(entry => entry.key === preferred)
+    const candidates = preferredEntry ? [preferredEntry, ...entries.filter(e => e !== preferredEntry)] : entries
+    this.unreadable.clear()
+    this.current = this.previous = undefined
+    for (const latest of candidates) {
+      let saved: Saved | undefined
+      try {
+        saved = await read(store, latest.key)
+      } catch {
+        // Request errors can abort the transaction. Reopen it for the
+        // remaining candidates, keeping each song and its clips together.
+        store = open()
+      }
+      // An incomplete pair should not hide the remaining work. Never repair
+      // or prune the stored index during a read.
+      if (!saved) {
+        this.unreadable.add(latest.revision)
+        continue
+      }
       this.current = latest
       this.previous = saved.clips
-      return { saved, others }
+      // Don't load a second set of potentially large samples just to show a link.
+      const older = await new Promise<boolean>((resolve, reject) => {
+        const request = store.getKey('')
+        request.onsuccess = () => resolve(request.result !== undefined)
+        request.onerror = () => reject(request.error)
+      }).catch(() => false)
+      const skipped = this.unreadable.size
+      return { saved, others: candidates.slice(skipped + 1), older, skipped }
     }
-    // Read both halves of the pre-branch format in a single transaction.
-    const saved = await get<Saved & { audioId?: string }>(store, '')
-    if (saved?.audioId) {
-      const edits = await get<Omit<Saved, 'clips'> & { audioId: string }>(store, 2)
-      if (edits?.audioId === saved.audioId) Object.assign(saved, edits)
-    }
-    return { saved, others }
+    const saved = await readOlder(store)
+    return { saved, others: [], older: !!saved, skipped: this.unreadable.size }
+  }
+
+  async olderName() {
+    const source = await readOlder((await this.connection).transaction('sets').objectStore('sets'))
+    return source?.song.name
+  }
+
+  async olderCopy(library: string[]) {
+    const source = await readOlder((await this.connection).transaction('sets').objectStore('sets'))
+    if (!source) return
+    const { song, clips } = source
+    return { song: { ...song, name: recoveredName(song.name, library) }, clips, dirty: true }
   }
 
   async open(key: number) {
@@ -83,6 +133,7 @@ export class Autosaves {
         for (const old of entries.splice(3)) store.delete(old.key)
         store.put(entries, draftIndex)
         tx.oncomplete = () => resolve(entries)
+        tx.commit?.()
       }
     })
   }
@@ -116,15 +167,15 @@ export class Autosaves {
           store.delete(audioKey(old.key))
         }
         store.put(entries, indexKey)
-        if (!list.length) {
-          store.delete('')
-          store.delete(2)
-        }
+        // Leave the older autosave intact for recovery or a rollback.
         tx.oncomplete = () => {
           this.current = entry
           this.previous = clips
-          resolve(entries.slice(1))
+          resolve(entries.slice(1).filter(entry => !this.unreadable.has(entry.revision)))
         }
+        // Start committing as soon as every write is queued. An immediate
+        // navigation can otherwise interrupt the implicit commit.
+        tx.commit?.()
       }
     })
   }

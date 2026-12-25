@@ -1,0 +1,115 @@
+.sequencer .chain-focus {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+  align-items: center;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.chain-position {
+  display: flex;
+  flex-direction: column;
+  color: #bac8d7;
+  font-size: 11px;
+  min-width: 9.8em;
+  margin-inline: 4px;
+}
+.chain-position b {
+  color: var(--ink);
+}
+.chain-position em {
+  font-style: normal;
+  color: #ffc48b;
+}
+.chain-position em::before {
+  content: ' · ';
+}
+.chain-focus button {
+  min-height: 28px;
+  padding: 0 8px;
+  color: #c1cbd9;
+  border: 1px solid #343c49;
+  border-radius: 6px;
+  background: #1e232c;
+}
+.chain-focus button[aria-pressed='true'] {
+  color: var(--aqua);
+  background: #18302f;
+  border-color: #2e635f;
+}
+.chain-focus button:hover {
+  border-color: var(--aqua);
+}
+.sequencer header:has(.chain-focus) .grid-hint {
+  display: none;
+}
+.touch .chain-focus button {
+  min-height: 36px;
+}
+@media (max-width: 1190px) {
+  .sequencer header:has(.chain-focus) h2 {
+    display: none;
+  }
+}
+@media (max-width: 1300px) {
+  .touch .sequencer header:has(.chain-focus) :is(.chain-button, .copy-pattern, .vary) svg {
+    display: none;
+  }
+}
+@media (max-width: 1050px) {
+  .touch .sequencer header:has(.chain-focus) :is(.chain-order small, .steps-label) {
+    display: none;
+  }
+  .touch .sequencer header:has(.chain-focus) .swing .vm-slider {
+    width: 68px;
+  }
+  .touch .chain-focus button {
+    padding-inline: 5px;
+  }
+}
+@media (max-width: 760px) {
+  .touch:not(.phone) .sequencer header:has(.chain-focus) .pattern button {
+    min-width: 32px;
+  }
+  .touch:not(.phone) .chain-position {
+    min-width: 9em;
+  }
+  .touch:not(.phone) .chain-position em {
+    display: block;
+  }
+  .touch:not(.phone) .chain-position em::before {
+    content: none;
+  }
+}
+.phone .sequencer header:has(.chain-focus) {
+  flex-wrap: wrap;
+}
+.phone .sequencer .chain-focus {
+  order: 1;
+  flex-basis: 100%;
+}
+.phone .chain-position {
+  margin-right: auto;
+}
+.phone .chain-focus button {
+  min-height: var(--row);
+  min-width: 22%;
+}
+@container (max-width: 294px) {
+  .phone .sequencer header:has(.chain-focus) .copy-pattern {
+    order: 2;
+  }
+  .phone .sequencer .chain-focus {
+    flex-basis: calc(100% - 34px);
+  }
+  .phone .chain-position {
+    min-width: 0;
+    margin-inline: 0 auto;
+  }
+  .phone .chain-position em {
+    display: block;
+  }
+  .phone .chain-position em::before {
+    content: none;
+  }
+}

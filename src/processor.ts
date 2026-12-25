@@ -1,3 +1,4 @@
+import { Onset } from './clip.ts'
 import { Engine } from './engine.ts'
 declare const sampleRate: number
 declare const currentTime: number
@@ -14,6 +15,8 @@ export function registerInstrument() {
     frames = 0
     // Transfer a block at a time, preserving the final partial block on Stop.
     pcm?: Int16Array
+    private bus = new Float32Array(256)
+    private onset?: Onset
     written = 0
     flush(done: boolean) {
       if (!this.pcm) return
@@ -28,15 +31,35 @@ export function registerInstrument() {
         if (m.tables) Object.assign(this.tables, m.tables)
         if (!this.engine && m.song) {
           this.engine = new Engine(m.song, sampleRate, { tables: this.tables })
-          this.engine.onStep = (step, pattern, mask) =>
-            this.port.postMessage({ step, pattern, mask, when: currentTime })
+          this.engine.onStep = (step, pattern, mask, frame, bar) =>
+            this.port.postMessage({ step, pattern, mask, bar, when: currentTime + frame / sampleRate })
+          this.engine.onCount = (id, count) => this.port.postMessage({ id, count })
         }
         const e = this.engine
         if (!e) return
         switch (m.type) {
           case 'capture':
-            if (m.on) this.pcm = new Int16Array(16384)
-            else this.flush(true)
+            if (m.on) {
+              this.pcm = new Int16Array(16384)
+              this.written = 0
+              this.onset = m.arm ? new Onset(sampleRate) : undefined
+              if (m.countId) e.countIn(m.countId, m.startLoop, true)
+              else if (m.startLoop) e.start()
+            } else {
+              this.onset = undefined
+              this.flush(true)
+            }
+            break
+          case 'count':
+            e.countIn(m.id, true)
+            break
+          case 'cancelCount':
+            e.cancelCount()
+            if (m.mix) {
+              this.pcm = undefined
+              this.written = 0
+            }
+            if (e.playing) e.pause()
             break
           case 'sync':
             e.sync(m.song, this.tables)
@@ -58,6 +81,7 @@ export function registerInstrument() {
               m.bend,
               m.bendStart,
               m.curve,
+              m.column,
             )
             break
           case 'pressure':
@@ -68,6 +92,9 @@ export function registerInstrument() {
             break
           case 'hit':
             e.hit(m.track, m.velocity)
+            break
+          case 'stopPreview':
+            e.stopPreview(m.track)
             break
           case 'monitor':
             e.monitor(m.track, m.pattern, m.column)
@@ -82,6 +109,7 @@ export function registerInstrument() {
             e.resume()
             this.port.postMessage({
               step: e.step,
+              bar: e.bar,
               pattern: e.pattern,
               mask: e.mask,
               when: currentTime - (e.duration - e.remaining) / sampleRate,
@@ -97,7 +125,7 @@ export function registerInstrument() {
             e.unlatch()
             break
           case 'panic':
-            e.silence()
+            e.silence(false, m.clearTails)
             e.tilt = e.bend = 0
             e.mod = 0
             break
@@ -122,13 +150,21 @@ export function registerInstrument() {
     process(_: unknown, outputs: Float32Array[][]) {
       const e = this.engine
       if (!e) return true
-      e.render(outputs[0][0], outputs[0][1])
-      // Tap the actual post-effects output, including live voices and Punch FX.
+      const [left, right] = outputs[0]
+      if (this.pcm && this.bus.length < left.length * 2) this.bus = new Float32Array(left.length * 2)
+      const captured = e.render(left, right, undefined, this.pcm ? this.bus : undefined)
       if (this.pcm) {
-        const [left, right] = outputs[0]
-        for (let i = 0; i < left.length; i++) {
-          this.pcm[this.written++] = Math.round(left[i] * 32767)
-          this.pcm[this.written++] = Math.round(right[i] * 32767)
+        let i = 0
+        while (this.onset && i < captured) {
+          const pre = this.onset.listen(this.bus[i], this.bus[i + 1], this.pcm)
+          if (pre >= 0) {
+            this.written = pre
+            this.onset = undefined
+            this.port.postMessage({ triggered: true })
+          } else i += 2
+        }
+        for (; i < captured; i++) {
+          this.pcm[this.written++] = Math.round(this.bus[i] * 32767)
           if (this.written === this.pcm.length) this.flush(false)
         }
       }
@@ -138,6 +174,7 @@ export function registerInstrument() {
         this.frames = 0
         const heads = e.hits.map((h) => ({
           track: h.track,
+          preview: !h.sequenced,
           position: h.position / h.data.length,
           note: h.key?.note,
           pressure: h.expression.curve ? h.expression.pressure : 0,
@@ -145,7 +182,8 @@ export function registerInstrument() {
         this.port.postMessage({
           display: true,
           arpSteps: e.arpSteps,
-          held: e.song.tracks.map((t, i) => t.arp.latch ? e.latched(i) : undefined),
+          arpOrigins: e.arpOrigins,
+          held: e.song.tracks.map((t, i) => (t.arp.latch ? e.latched(i) : undefined)),
           punch: e.punches.current,
           glitches: e.racks.map((rack) => ({
             cut: rack?.glitch?.cut ?? '',

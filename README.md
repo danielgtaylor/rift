@@ -10,7 +10,9 @@ Rift is a polyphonic wavetable synth, sampler and step sequencer for desktop, ta
 
 ## Play your first loop
 
-Open [Rift](https://rift.voxelmud.com/) and tap **Play** or press **Space** to start Sunroof. Hold **1** for talking vowels or tap **2** on the snare for a stutter. **3** builds tension and **4** slows the beat to a stop. You can also hold a **Punch FX** pad and drag with a mouse or finger. Release to drop back into the groove.
+Look for **? Tips** by the filter, envelope, effects or pattern order. **Play A** and **Play B** compare two settings on the same recorded cello sound. Tap the active button to stop. Opening Tips is silent and leaves your project alone. The **Chain** example lets you step through bars and see what gets exported as you switch between **Edit B**, **Follow** and **Loop B**.
+
+Open [Rift](https://rift.voxelmud.com/) and tap **Play** or press **Space** to start Sunroof. Hold **1** for talking vowels or tap **2** on the snare for a stutter. **3** builds tension and **4** slows the beat to a stop. Hold a **Punch FX** pad and drag with a mouse or finger. The arrows show what changes as you drag sideways or up and down. Release to drop back into the groove.
 
 Use the arrow on a pad or right-click it to choose an effect. With the loop playing, hold any effect in the chooser to preview it, then release to hear the original loop. Tap to assign it. Choosing an effect already on another pad swaps the two. Each project saves its own four assignments for keys **1–4**. Swapping pads leaves previously recorded effects intact.
 
@@ -47,13 +49,19 @@ On a phone or tablet, open **•••** or **Settings** and tap **Enable tilt**
 
 Tap the current project name and choose **New beat** for an empty four-bar project with Sunroof’s instruments. It starts with pattern A looping at 120 BPM. Tap **Save project** in that same menu to name your work.
 
-Open **Projects & demos** to see your saved projects and sixteen demos. The two lines in each preview show the melody and bass across all four bars. Each demo loads the entire arrangement and keeps your master volume. **Return to draft** brings back the last unsaved project you left, even after browsing several demos and reopening Rift. **Earlier drafts** lists up to two more. When two windows edit the same session, their autosaves branch. A reload returns to that tab’s last successful save. A new window without that history resumes the most recent save. The other sessions appear with the drafts. Rift keeps up to eight recent sessions. Save a named project with **⌘S** to keep it in your local library.
+Open **Projects & demos** to see your saved projects and sixteen demos. The two lines in each preview show the melody and bass across all four bars. Each demo loads the entire arrangement and keeps your master volume. When you switch away from unsaved edits, tap **Return to draft** in the message to jump back. The same command in **Projects & demos** brings back the last unsaved project you left, even after browsing several demos and reopening Rift. **Earlier drafts** lists up to two more. When two windows edit the same session, their autosaves branch. A reload returns to that tab’s last successful save. A new window without that history resumes the most recent save. The other sessions appear with the drafts. Rift keeps up to eight recent sessions. Save a named project with **⌘S** to keep it in your local library.
+
+If an older Rift build saved work on this device, check **Projects & demos → Earlier drafts & older Rift autosave**. Choose **Open a copy** beside the older song. Rift adds “(recovered)” to its name and leaves the original autosave intact. Use **Save project** to keep the copy. If Rift cannot autosave, use **Save a copy** before quitting.
+
+To move a song between devices, choose **Projects & demos → Save a copy**. The `.rift` file includes both synths, sample recordings, effects, arps, patterns A–D, your chain order, aftertouch and Punch FX. You can save it to Files or send it via AirDrop. On the other device choose **Projects & demos → Open file**, or drop the file onto Rift. It opens as an editable copy at the receiving device’s listening volume. Choose **Save project** to add it to **My projects**.
 
 Choose **Lead sound** or **Bass sound** to change a single instrument while keeping your beat and samples. **Wave** changes just the selected oscillator. Undo with **⌘Z**.
 
 ## Install on Mac
 
 On an Apple silicon Mac running macOS 12 or later, [download the latest ZIP](https://github.com/danielgtaylor/rift/releases/latest/download/Rift-Apple-Silicon.zip), unzip it and drag **Rift.app** into **Applications**. Quit Rift before replacing an older copy.
+
+Keep one working copy in Applications and store backups as ZIP files. The window title and **About Rift** show the version and a short build ID. **View → Show Rift in Finder** reveals the running copy. Rift labels copies outside Applications in the title. Quit older versions before opening a newer one.
 
 Rift is signed locally and hasn't been notarized by Apple. If macOS blocks the first launch, review [Apple’s guidance on opening downloaded apps](https://support.apple.com/en-us/102445). You can also [play in your browser](https://rift.voxelmud.com/). The Mac app and browser keep separate project libraries.
 
@@ -77,15 +85,15 @@ Turn the phone sideways and tap the expand icon beside the octave controls for [
 
 Open [Rift in Safari](https://rift.voxelmud.com/), tap **Share → More → Add to Home Screen**, turn on **Open as Web App** and tap **Add**. Launch the icon once while online so the instrument can finish caching. [Apple’s Home Screen guide](https://support.apple.com/en-gb/guide/ipad/ipad8f1f7a29/ipados) covers the installation steps.
 
-Play chords with multiple fingers. Tap **Sound**, **Effects** or **Sequencer** to change views. The moving pattern also opens the sequencer. Tap a step and play a note, or drag to paint one-shots. Painting selects that row for the keyboard, effects and Vary menu. Enable **Edit steps** and tap a note to change length, pitch or bend. Tap **Done** to return to painting. Use the LFO target menu to assign modulation.
+Play chords with multiple fingers. Tap **Sound**, **Effects** or **Sequencer** to change views. The moving pattern also opens the sequencer. Tap a step and play a note, or drag to paint one-shots. Painting selects that row for the keyboard, effects and Vary menu unless you're holding keys or have a chord latched. Enable **Edit steps** and tap a note to change length, pitch or bend. Tap **Done** to return to painting. Use the LFO target menu to assign modulation.
 
 If notes light up but you hear nothing, check Rift’s speaker button, the device’s media volume and the selected audio output. Rift requests music playback on touch browsers that support the [Audio Session API](https://developer.mozilla.org/en-US/docs/Web/API/AudioSession/type). On older iPhones, try switching off [Silent Mode](https://bugs.webkit.org/show_bug.cgi?id=237322) as a quick check. To pick up a new build, open Rift online, wait a few seconds and reload. Keep your site data to preserve your songs.
 
-Rift saves songs and samples locally on your device. It has no account system or upload service. Browsers, installed web apps and standalone apps can have separate libraries. If you or your browser clear site data, projects and offline files may be lost. Export a WAV to keep a recording of a track.
+Rift saves songs and samples locally on your device. It has no account system or upload service. Browsers, installed web apps and standalone apps can have separate libraries. If you or your browser clear site data, projects and offline files may be lost. Keep a `.rift` copy to edit later or export a WAV to listen anywhere.
 
 ## Four-bar grooves
 
-Each demo plays A through D by default. Select a letter to loop one bar, then click the chain icon to bring back the full arrangement. Each demo has two synth tracks, five sample pads, aftertouch and recorded Punch FX. The last pad plays chromatically. Ironwood and Cup Club also use the fourth pad as a pitched instrument. The remaining pads are one-shots. Each track has its own effects settings.
+Each demo plays A through D by default. Select a letter to edit that pattern while the arrangement plays. Choose **Loop B** to hear just B, then click **Chain** to return to the arrangement. Each demo has two synth tracks, five sample pads, aftertouch and recorded Punch FX. The last pad plays chromatically. Ironwood and Cup Club also use the fourth pad as a pitched instrument. The remaining pads are one-shots. Each track has its own effects settings.
 
 | Groove | Style | BPM | Try this |
 | --- | --- | --- | --- |
@@ -116,7 +124,7 @@ Use the arrows beside **Lead sound** or **Bass sound** to hear each instrument, 
 
 ### Start with a basic waveform
 
-Choose **Init** in **Lead sound** or **Bass sound** to start with one clean sine. This resets the selected synth, its effects and its aftertouch assignments in one undoable step. Your patterns, mixer and other instruments stay as they were. The sound arrows skip Init.
+Choose **Init · New sound** in **Lead sound** or **Bass sound** to start with one clean sine. This resets the selected synth, its effects and its aftertouch assignments in one undoable step. Your patterns, mixer and other instruments stay as they were. The sound arrows skip Init.
 
 Open **Wave → Basic Shapes** on either oscillator. Picking a basic shape resets its shape controls and keeps your tuning, unison and modulation routes.
 
@@ -129,7 +137,9 @@ Open **Wave → Basic Shapes** on either oscillator. Picking a basic shape reset
 
 Tap **Arp** beside the keyboard, then hold a chord. Try **A D G** on a computer keyboard. The brighter key follows the sounding note. Tap the arrow beside Arp to change the order, rate, octave range or gate length. **T** marks triplets. **Latch** keeps a chord going until you play a new one. Turn Latch off or switch instruments to release it.
 
-Tap the 16 rhythm bars to cycle through a hit, a rest and an accent. Drag to paint several at once. In the sequencer, enter a chord and tap **Hold** to extend it across empty steps. The rhythm follows the bar as the chords change. **Notes + FX** keeps the original chord, length and pressure editable. Switch Arp off to hear the chord together. MIDI and audio exports include the generated notes.
+Tap the 16 rhythm bars to cycle through a hit, a rest and an accent. Drag to paint several at once. In the sequencer, enter a chord and tap **Hold** to extend it across empty steps. **Notes + FX** keeps the original chord, length and pressure editable. Switch Arp off to hear the chord together. MIDI and audio exports include the generated notes.
+
+**Sync** follows the playing bar, so a chord that lands on a rest waits for the next hit. **Retrigger** starts the rhythm at the first cell with each new chord. Try putting an accent on the first cell and playing chords on different beats to hear the difference. With the loop stopped, both modes start at the first cell.
 
 Lead, Bass and each chromatic sample have independent Arp settings. One-shots keep their usual pad controls.
 
@@ -157,22 +167,25 @@ The oscillator follows the pad's audio, trim handles and Reverse setting. Replac
 - Choose **Amp Stack** for sampled electric guitar. Drag the display vertically for Tone and horizontally for amp Gain. The bright line follows the cabinet output as you play. Unison at 2v plays a different take on each side. In **Downstroke**, OSC B adds the fifth. Turn it off for single-note riffs.
 - Drag the point on the filter to set cutoff and resonance. Its background spectrum shows the master output. In **Envelope**, pull the peak right for a slower attack. Drag the middle point sideways for decay and vertically for sustain. Pull the last point left for a longer release.
 - Drag a filled slider sideways or tap its track. Click the number or press **Enter** for exact entry. Press **Esc** to cancel. Double-click the track or press **Delete** to reset. Right-click a routable Mix control to adjust its links.
-- Drag knobs vertically, hold **Shift** for small adjustments, or double-click to reset. Click an effect icon to switch it on, click the name for parameters, and drag its dotted handle to reorder it. Raising either Mix control enables the effect. The power button in the Effects header bypasses just that track.
+- Drag a knob vertically or horizontally, hold **Shift** for finer control, or double-click the dial to reset. Tap the value below a knob to type an exact setting. For example, type **420** for a 420 Hz cutoff. Tap an effect’s power button to switch it on, click the name for parameters, and drag its dotted handle to reorder it. Raising either Mix control enables the effect. The power button in the Effects header bypasses just that track.
 - For a heavy bass, select **Bass**, open **Effects → Distortion**, choose **Growl**, and drag **LFO 2** onto **Tone**. Try **Fold** for a harsher texture. **Classic** keeps the original soft saturation.
 - Play the on-screen keyboard or the computer keys shown on it. Piano keys, pads and Punch FX follow physical QWERTY positions even on other keyboard layouts. Use **[** and **]** to change octave. Use the settings button to connect MIDI inputs. Rift supports note velocity, channel and polyphonic aftertouch, pitch bend and CC1.
 
 ## Samples and recording
 
-- Select **Sampler** and tap a pad. Pick one of 66 sounds, drop audio on the pad, or use **Import**. Clips are downmixed to mono at 48 kHz and limited to 60 seconds.
+- Select **Sampler** and tap a pad. Pick one of 66 sounds, drop audio on the pad, or use **Import**. Clips are downmixed to mono at 48 kHz and limited to 60 seconds. Preview the file and check the destination and any linked synth oscillators. For a pad with steps, choose **Keep rhythm** or **Clear rhythm** before replacing it. **Undo** restores the sound and steps together.
+- In sample review, **Play** previews the take and **Stop** returns to its start. Drag the seek bar or use the arrow keys on it. The player shows elapsed and total time in milliseconds for hits under a second. Switching **Trim silence** resets the preview and updates the time for the trimmed clip.
 - Use the pencil in the **Sampler** header to rename a pad. Its name follows it through the keyboard, sequencer and Effects. The original library sound keeps its name.
 - Tap **Copy** beside the pencil, choose one or more destination pads, then confirm. **Whole sound** gives each copy its own name and duplicates the trim, tuning, mode, mix, effects and aftertouch. **Audio only** replaces the recording and keeps each pad’s name and settings. Both keep the destination steps, mute and solo. **Undo** restores all the pads together.
 - Try it in **Cup Club**. Import or record a short tap on Cup Keys, then choose **Copy → Audio only → Select all**. The four other pads keep their different sounds and the linked synth oscillators follow your recording. Crop any copy without changing the others.
 - **One shot** is the default for new drum parts. On a touch screen, one-shots turn the keyboard into five playable sample pads. Tap lower on a pad for a louder hit. Choosing a chromatic pad or a synth brings the piano back. On desktop, any key triggers the selected one-shot at its own tuning. Click or drag across its sequencer row to add or erase hits.
 - Choose **Chromatic** to play notes and chords on the piano, computer keyboard or MIDI controller. **C4** matches the pad. Lower keys play it slower and higher keys play it faster. Release a key to fade out its note. Try recording a single sung word and playing a chord.
 - The mode applies to this pad across all four patterns. Switching back to Chromatic restores the pitches of steps you kept. The pads and **Z X C V B** always trigger the full selection.
-- **Mic** asks for microphone access. **Resample** records the output including punch effects. The red stop button shows the original destination pad and elapsed time, even if you switch instruments. Stop within 59 seconds or wait for the timer. Listen to the take, then discard it or replace the pad. Keep its rhythm or clear its steps across all four patterns. If the take lasts longer than one beat and the pad has steps, choose one of these options before replacing it.
+- **Mic** and **Resample** let you pick the destination pad first. For **Mic**, tap **Start mic**, allow access if asked and wait for the red timer. You can cancel while waiting.
+- **Resample → Arm on sound** waits for the first sound in the mix, including a running loop. With playback stopped, it clears old echoes so you can switch instruments and play when ready. **Record now** starts immediately and keeps any lead-in. The red stop button shows the original destination pad and elapsed time, even if you switch instruments. Stop within 59 seconds or wait for the timer. Listen to the take, then discard it or replace the pad. If Rift detects silence at the edges, try **Trim silence**. It starts on for armed takes. Restore the full recording anytime with **Reset trim** before cropping. Keep its rhythm or clear its steps across all four patterns. If the take lasts longer than one beat and the pad has steps, choose one of these options before replacing it.
+- **Live mix** and **Resample** capture track levels, inserts and Punch FX at a fixed output level. You can mute the speakers or change the master volume during a take. The metronome and count-in stay out of the recording.
 - Adjust **Volume**, **Tune** and **Reverse** for each pad. Volume is linked to the track mixer, where you can also set pan.
-- Tap the waveform to listen. Drag the edges to trim playback and tap **Reset trim** to play the whole sample again. **Crop** permanently removes audio outside the selection from this pad’s clip. It leaves the original file and other pads alone. Use **Undo** to restore the clip with its previous trim during this session. Tap **Reset trim** to hear the whole recording. Undo is available on every touch editor.
+- Tap the waveform to listen. **Stop** on the waveform ends the preview while sequenced hits keep playing. Drag the edges to trim playback and tap **Reset trim** to play the whole sample again. **Crop** permanently removes audio outside the selection from this pad’s clip. It leaves the original file and other pads alone. Use **Undo** to restore the clip with its previous trim during this session. Tap the download arrow beside **Sampler** to save the trimmed sample as a mono WAV. It includes Reverse and preserves the original level and pitch before the instrument’s tuning, volume and effects.
 
 ## Sequencing and export
 
@@ -182,15 +195,24 @@ The oscillator follows the pad's audio, trim handles and Reverse setting. Replac
 - Drag the right edge of a note horizontally to shorten or extend it. The line under the pitch shows short lengths and shaded cells show held notes. Drag vertically from the same edge to bend up or down. Double-click the edge to reset.
 - Right-click for finer control. Length ranges from 1/16 of a step to 16 steps. Bend moves up or down by up to 24 semitones. **Start bend** sets where the slide begins as a percentage of the note length. The starting pitch, duration and bend apply to the step, including its chord tones.
 - Choose a recording mode beside the red record button. Press the button or **R** to start and again to stop. **Notes + FX** records keys, aftertouch, sample hits and Punch FX into the grid. Playing slightly ahead of the beat snaps to the upcoming step, even across patterns. **Live mix** captures up to five minutes of stereo audio, including live playing and Punch FX. You can start the loop before or during the take, then listen back and save the WAV. **Space** pauses or resumes. **Shift + Space** rewinds.
+- Turn on **Count-in** in the recording menu for four clicks and a visual countdown. **Notes + FX** then starts at the beginning of the current bar. Turn on **Start loop with Live mix** to start recording and playback together from the first bar, or leave it off to play freely. Press **R** or tap the countdown to cancel. Count-in starts off, remembers your choice on this device and skips the wait when the loop is already playing.
 - Try routing aftertouch to **Distortion → Mix**, then record a chord and slide one finger up or press harder with a pen or trackpad. A dot on the step’s length line marks recorded pressure. Open the step editor, select a note and use **Clear** beside its curve to remove only its aftertouch. The curve follows changes to note length, pitch and repeats. You can change the target even after recording.
 - To add Punch FX to an existing beat, press **R**, hold and drag a pad, then press **R** again. Orange underlines mark affected steps. The gesture remembers the effect, X/Y motion and mix pressure even if you swap pads. A new pass replaces only the time you touch. Playing a pad live temporarily takes over. Use **Vary → Clear Punch FX** to remove a pattern’s gestures while keeping its notes. **⌘Z** undoes a recording pass.
-- Select patterns A through D or turn on the chain icon to cycle all four. Copy takes a snapshot of the current pattern. Pick a destination whenever you like, even as the chain plays on. M and S mute or solo tracks in the sequence. Click a track icon to audition it.
+- With **Chain** off, select a letter to loop one bar. With **Chain** on, selecting a letter keeps that pattern in the grid for editing while playback and export follow the order. **Editing B** can sit beside **Playing A**. Choose **Follow** to move the grid with playback. Starting **Notes + FX** also turns Follow on. **Loop B** plays and exports just B. Turn **Chain** back on to restore your order.
+- Open the arrow beside **Chain** for up to 16 bars. Tap a letter to add it. Select a numbered bar to move it earlier or later, duplicate it or remove it. The arrow keys select bars, Shift with an arrow moves a bar, and Delete removes it. Dim letters still take a bar. Changing A updates every A. **Use chain** applies the draft order. Cancel leaves the previous order intact.
+- **Copy** takes a snapshot of the current pattern. Pick a destination whenever you like, even as the chain plays on. M and S mute or solo tracks in the sequence. Click a track icon to audition it.
 - **Vary** lets you try ideas for one track or clear that track in the selected pattern. **New groove** and **Clear pattern** affect every track in that pattern. On a phone, open the sliders menu in **Steps** to find **Vary**.
 - **⌘S** saves a named project with its audio in the local app library. The last working session also autosaves. Browser development sessions use separate storage.
 
-### Export a loop
+### Turn a loop into a shareable arrangement
 
-Choose a pattern or enable the four-bar chain, then tap the download button (**••• → Export** on phones). Exports follow mute and solo. You can turn the master volume down without changing the files.
+1. In **New beat**, put some steps in A. Select **Copy**, then B. Select B to edit it and change one hit.
+2. Open the arrow beside **Chain** or choose **Export → Arrange patterns**. Expand **From loop to Full mix** and try the suggested order, or choose **Clear** and add **A A B**. Select **Use chain**.
+3. At 120 BPM, **A A B** takes six seconds. In **Export**, set **Repeat** to **2×** for a 12-second loop. Choose **Song** for a 14-second version with a clean start and an ending. Select **Full mix** for a WAV anyone can listen to. Use **Save a copy** instead to share a project someone can edit.
+
+### Export options
+
+Choose a pattern or enable **Chain**, then tap the download button (**••• → Export** on phones). Check the bar order and use **Repeat** to see the total length before exporting. Repeats apply to this export only, up to eight passes or 80 seconds including the ending. **Loop** wraps the effects around to the start. **Song** starts clean, lets releases and one-shots ring for two extra seconds and fades the final half-second. The ending applies to every WAV. MIDI ends at the last bar. On Mac, Rift confirms once the file is written. In a browser, check your downloads. Exports follow mute and solo. You can turn the master volume down without changing the files.
 
 | Choice | What you get |
 | --- | --- |
@@ -211,10 +233,12 @@ Use Node.js 24 and npm. Run `npm ci`, then choose a command. The native Mac trac
 | --- | --- |
 | `npm run dev` | Start the local Vite development server. |
 | `npm test` | Run the lightweight Node audio tests. |
+| `npm run test:tips` | Check Tips, drafts and step entry in a muted Electron window with a temporary project library. |
 | `npm run icons` | On macOS with librsvg installed, rebuild the app icons from [the synth artwork](tools/icon.svg) and [the small favicon](public/rift.svg). The generated files are checked in. |
 | `npm run build:web` | Create the installable web app in `dist-web/`. Serve it over HTTPS or localhost. |
 | `npm start` | Build and launch the Electron desktop app. |
 | `npm run package` | Package for the current OS and CPU. On Apple silicon, sign and verify the app locally and create `release/<version>/Rift-Apple-Silicon.zip`. |
+| `npm run package -- --local` | On Apple silicon, create a verified ZIP in a unique `release/Local-<version>-…/` directory. Packaging leaves no extra launchable app in the release folder. |
 | `npm run package:tablet` | On macOS, generate the standalone iPad Xcode project and zipped web app. |
 
 For the standalone iPad app, open the generated `release/<version>/Rift-iPad/Rift.xcodeproj` and select a signing team and your device in Xcode. Rebuilding the same release keeps the selected team. [Apple’s Personal Team limits](https://developer.apple.com/help/account/basics/about-your-developer-account) apply to free device signing.
@@ -256,4 +280,4 @@ python tools/cello.py /path/to/cello/Samples
 
 This checkout includes the shared files it uses in `vmkit/`. Builds work independently. To update them, edit `vmkit.json` as needed and run `npm run kit:sync -- ../synth2` from a sibling `voxel-mud` checkout. Review the diff, run the app tests and include `vmkit/versions.json` with the changes.
 
-Browser projects belong to their original site. Keep your original installation available for projects saved there.
+Browser projects belong to their original site. If you still use an older installation, save editable copies there before moving to the new address.

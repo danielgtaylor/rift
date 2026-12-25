@@ -1,3 +1,4 @@
+import { TipsButton } from './Tips.tsx'
 import { Rhythm } from './Arp.tsx'
 import { tranceSteps } from './glitch.ts'
 import { tilt } from './motion.ts'
@@ -7,6 +8,9 @@ import { effectSlots, lfoColors, filterSlot, envelopeSlot } from './modulation.t
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { touch } from './layout.ts'
 import {
+  Square,
+  Power,
+  Download,
   AudioLines,
   Activity,
   Grid2X2,
@@ -21,11 +25,6 @@ import {
   Pencil,
   Copy,
   Check,
-  AudioWaveform,
-  Waves,
-  Zap,
-  Orbit,
-  SquareActivity,
   Upload,
   X,
   ListFilter,
@@ -46,7 +45,9 @@ import {
   cropSample,
   setSample,
   importClip,
-  startTake,
+  toast,
+  load,
+  linkedOscillators,
 } from './store.ts'
 import {
   synthCount,
@@ -72,7 +73,9 @@ import {
 } from './model.ts'
 import { Knob, Toggle, MenuSelect, Slider, tint, drag } from './controls.tsx'
 import { ModGraph, Table } from './Visuals.tsx'
-import { audio, sampleData, samples, rate } from './audio.ts'
+import { sampleWav } from './clip.ts'
+import { shareFile } from '../vmkit/web/files.ts'
+import { audio, sampleData, samples, rate, nativeShare, saveFile, confirmsSave } from './audio.ts'
 import { padWave } from './wavetable.ts'
 
 function Synth() {
@@ -97,6 +100,13 @@ function Synth() {
           slot={s.osc * 5 + 0}
           label={position}
           format={display}
+          knobUnit={
+            o.wave === pulseWave
+              ? 'width'
+              : isBasic(o.wave) && !noise && o.wave !== morphWave
+                ? '°'
+                : undefined
+          }
           value={o.position}
           set={(n) => (o.position = n)}
           reset={sampled ? 0.7 : basicPosition(o.wave)}
@@ -104,6 +114,7 @@ function Synth() {
         <Knob
           slot={s.osc * 5 + 1}
           label={warp}
+          knobUnit={noise ? 'hold' : undefined}
           format={noise ? (n) => holdSamples(n) + '×' : pct}
           value={o.warp}
           set={(n) => (o.warp = n)}
@@ -133,6 +144,7 @@ function Synth() {
             <Knob
               slot={s.osc * 5 + 3}
               label="Tune"
+              knobUnit="st"
               value={o.tune}
               set={(n) => (o.tune = n)}
               min={-24}
@@ -151,6 +163,7 @@ function Synth() {
 function SampleGraph() {
   const t = s.song.tracks[s.slot],
     ref = useRef<HTMLCanvasElement>(null)
+  const [previewing, setPreviewing] = useState(false)
   const heads = useRef<(HTMLElement | null)[]>([])
   useEffect(() => {
     let frame = 0,
@@ -160,6 +173,7 @@ function SampleGraph() {
       if (previous === audio.visual) return
       previous = audio.visual
       const playing = audio.visual.heads.filter((h) => h.track === s.slot)
+      setPreviewing(playing.some((h) => h.preview))
       heads.current.forEach((el, i) => {
         const hit = playing.at(-1 - i)
         if (el) el.style.left = hit ? pctExact(hit.position) : '-4px'
@@ -215,7 +229,9 @@ function SampleGraph() {
             if (!marked && Math.abs(dx) < 5) return
             moved = true
             const v = near ? origin + dx / width : (x + dx) / width
-            const next = edge === 'trim' ? clamp(v, 0, t.end - 0.002) : clamp(v, t.trim + 0.002, 1)
+            // Auto-trimming a short hit can produce a range under 0.2% of a long file.
+            const gap = Math.min(0.002, t.end - t.trim)
+            const next = edge === 'trim' ? clamp(v, 0, t.end - gap) : clamp(v, t.trim + gap, 1)
             if (t[edge] === next) return
             if (!marked) mark()
             marked = true
@@ -228,7 +244,6 @@ function SampleGraph() {
           },
         )
       }}
-      onDoubleClick={touch ? undefined : reset}
     >
       <canvas ref={ref} />
       {Array.from({ length: 8 }, (_, i) => (
@@ -240,6 +255,16 @@ function SampleGraph() {
           className="sample-head"
         />
       ))}
+      {previewing && (
+        <button
+          className="stop-preview"
+          title="Stop preview"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={() => audio.send('stopPreview', { track: s.slot })}
+        >
+          <Square /> Stop
+        </button>
+      )}
       <i className="trim-start" style={{ left: pctExact(t.trim) }} />
       <i className="trim-end" style={{ right: pctExact(1 - t.end) }} />
       {(t.trim > 0 || t.end < 1) && (
@@ -256,7 +281,41 @@ function SampleGraph() {
 }
 const pctExact = (n: number) => n * 100 + '%'
 export function clipDrop(file: File, slot: number) {
+  if (/\.rift$/i.test(file.name)) return void load(file)
   void importClip(slot, file, file.name.replace(/\.[^.]+$/, ''))
+}
+function SaveSample() {
+  const [saving, setSaving] = useState(false)
+  const t = s.song.tracks[s.slot]
+  const save = async () => {
+    setSaving(true)
+    try {
+      const blob = sampleWav(sampleData(t.sample), rate, t.trim, t.end, t.reverse)
+      const name = (t.name.replace(/[^\p{L}\p{N} _()-]/gu, '_').trim() || 'Sample') + '.wav'
+      if (touch && !nativeShare) {
+        const result = await shareFile(new File([blob], name, { type: blob.type }))
+        if (result === 'done' || result === 'cancelled') return
+      }
+      await saveFile(blob, name)
+      toast(confirmsSave ? 'Sample saved' : 'Download requested · Check Downloads')
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === 'AbortError')) toast('Could not save the sample')
+    } finally {
+      setSaving(false)
+    }
+  }
+  return (
+    <button
+      className="icon save-sample"
+      title="Save trimmed sample as WAV · Includes reverse, before tuning and effects"
+      aria-label="Save trimmed sample as WAV"
+      onClick={save}
+      disabled={saving}
+    >
+      <Download />
+      <small>{saving ? '…' : 'WAV'}</small>
+    </button>
+  )
 }
 function Sampler() {
   const selection = sampleIds.indexOf(s.song.tracks[s.slot].sample)
@@ -275,7 +334,11 @@ function Sampler() {
         >
           {t.name}
         </MenuSelect>
-        <button title="Load an audio file" onClick={() => file.current?.click()}>
+        <button
+          disabled={!!s.capture || s.recording}
+          title={'Review an audio file for ' + t.name}
+          onClick={() => file.current?.click()}
+        >
           <Upload />
           Import
         </button>
@@ -293,14 +356,20 @@ function Sampler() {
         <button
           title={'Record microphone to ' + t.name}
           disabled={!!s.capture || s.recording}
-          onClick={() => startTake('Mic')}
+          onClick={() => {
+            s.dialog = 'mic'
+            notify()
+          }}
         >
           <Mic /> Mic
         </button>
         <button
           title={'Resample the mix to ' + t.name}
           disabled={!!s.capture || s.recording}
-          onClick={() => startTake('Resample')}
+          onClick={() => {
+            s.dialog = 'resample'
+            notify()
+          }}
         >
           <Radio /> Resample
         </button>
@@ -402,10 +471,19 @@ function SampleControls() {
             </button>
           ))}
         </div>
-        <Slider label="Sample volume" caption="Volume" value={t.volume} set={(n) => (t.volume = n)} reset={0.76} />
         <Slider
-          label="Sample tune" caption="Tune"
-            format={n => signed(n) + ' st'} scale={1} unit="st"
+          label="Sample volume"
+          caption="Volume"
+          value={t.volume}
+          set={(n) => (t.volume = n)}
+          reset={0.76}
+        />
+        <Slider
+          label="Sample tune"
+          caption="Tune"
+          format={(n) => signed(n) + ' st'}
+          scale={1}
+          unit="st"
           value={t.tune}
           min={-24}
           max={24}
@@ -458,7 +536,7 @@ export function CopySample() {
   const [mode, setMode] = useState<(typeof modes)[number]>('Whole sound')
   const settings = mode === 'Whole sound'
   const [selected, setSelected] = useState<number[]>([])
-  const { tracks, parts } = s.song
+  const { tracks } = s.song
   const source = tracks[s.slot]
   const pads = tracks
     .slice(synthCount)
@@ -468,10 +546,7 @@ export function CopySample() {
         t.sample === source.sample || (samples[t.sample] && samples[t.sample] === samples[source.sample])
       const recording = s.capture?.source !== 'Live mix' && s.capture?.slot === slot
       const reason = recording ? 'Recording' : !settings && same ? 'Same audio' : ''
-      const links = parts.flatMap((part, p) => {
-        const oscs = part.oscs.flatMap((o, n) => (o.wave === padWave + i ? ['AB'[n]] : []))
-        return oscs.length ? [tracks[p].name + ' ' + oscs.join('+')] : []
-      })
+      const links = linkedOscillators(slot)
       return { slot, name: t.name, reason, links }
     })
     .filter(({ slot }) => slot !== s.slot)
@@ -584,7 +659,8 @@ export function Source({ phone = false }: { phone?: boolean }) {
           onClick={() => selectTrack(s.slot)}
         >
           <Grid2X2 />
-          Sampler{s.capture && s.capture.source !== 'Live mix' && <i className="rec-dot" />}
+          Sampler
+          {s.capture?.status === 'Recording' && s.capture.source !== 'Live mix' && <i className="rec-dot" />}
         </button>
         <div className="spacer" />
         {!s.sampleSelected ? (
@@ -617,6 +693,7 @@ export function Source({ phone = false }: { phone?: boolean }) {
             ) : (
               <span className="hint">Paint hits in the grid</span>
             )}
+            <SaveSample />
             <button
               className="icon"
               title="Copy sample to other pads"
@@ -689,6 +766,7 @@ export function Modulators() {
               <Knob
                 slot={filterSlot + 0}
                 label="Cutoff"
+                knobUnit="Hz"
                 value={f.cutoff}
                 set={(n) => (f.cutoff = n)}
                 min={30}
@@ -725,6 +803,7 @@ export function Modulators() {
               <Knob
                 slot={envelopeSlot + 0}
                 label="Attack"
+                knobUnit="ms"
                 value={e.attack}
                 min={0.001}
                 max={2}
@@ -736,6 +815,7 @@ export function Modulators() {
               <Knob
                 slot={envelopeSlot + 1}
                 label="Decay"
+                knobUnit="ms"
                 value={e.decay}
                 min={0.01}
                 max={3}
@@ -754,6 +834,7 @@ export function Modulators() {
               <Knob
                 slot={envelopeSlot + 3}
                 label="Release"
+                knobUnit="ms"
                 value={e.release}
                 min={0.01}
                 max={4}
@@ -767,6 +848,7 @@ export function Modulators() {
             <>
               <Knob
                 label="Rate"
+                knobUnit="division"
                 value={l.rate}
                 max={6}
                 step={1}
@@ -785,11 +867,11 @@ export function Modulators() {
   )
 }
 const effects = [
-  { icon: Zap, color: '#ff9765', a: 'Drive', b: 'Tone' },
-  { icon: Waves, color: '#66d6f8', a: 'Speed', b: 'Depth' },
-  { icon: AudioWaveform, color: '#f4c86a', a: 'Time', b: 'Feedback' },
-  { icon: Orbit, color: '#b296ff', a: 'Size', b: 'Damping' },
-  { icon: SquareActivity, color: '#f588be', a: 'Rate', b: 'Gate' },
+  { color: '#ff9765', a: 'Drive', b: 'Tone' },
+  { color: '#66d6f8', a: 'Speed', b: 'Depth' },
+  { color: '#f4c86a', a: 'Time', b: 'Feedback' },
+  { color: '#b296ff', a: 'Size', b: 'Damping' },
+  { color: '#f588be', a: 'Rate', b: 'Gate' },
 ]
 function GlitchReadout() {
   const ref = useRef<HTMLSpanElement>(null)
@@ -824,9 +906,22 @@ function EffectMix({ index, base, set }: { index: number; base: number; set: (n:
   return (
     <>
       <div className="mix-meter">
-        <Slider slot={slot} label={fxNames[index] + ' mix'} caption="Mix" value={base} set={set} reset={0.25} />
+        <Slider
+          slot={slot}
+          label={fxNames[index] + ' mix'}
+          caption="Mix"
+          value={base}
+          set={set}
+          reset={0.25}
+        />
         {liveColor && (
-          <span className="mix-motion" role="meter" aria-label="Live mix" aria-valuenow={Math.round(value * 100)} style={{ color: liveColor }}>
+          <span
+            className="mix-motion"
+            role="meter"
+            aria-label="Live mix"
+            aria-valuenow={Math.round(value * 100)}
+            style={{ color: liveColor }}
+          >
             <i
               style={{ left: Math.min(base, value) * 100 + '%', width: Math.abs(value - base) * 100 + '%' }}
             />
@@ -866,6 +961,7 @@ export function Effects() {
         </h2>
         {rack.bypass && <small className="bypass-tag">Bypassed</small>}
         <div className="spacer" />
+        <TipsButton topic="FX mix" />
         {fx && (
           <button className="icon" title="All effects" onClick={() => show(-1)}>
             <X />
@@ -931,6 +1027,7 @@ export function Effects() {
               {detail === 2 || detail === 4 ? (
                 <Knob
                   label={a}
+                  knobUnit="division"
                   value={fx.a}
                   max={6}
                   step={1}
@@ -984,7 +1081,7 @@ export function Effects() {
         ) : (
           rack.fxOrder.map((idx, i) => {
             const fx = rack.fx[idx],
-              { icon: Icon, color } = effects[idx],
+              { color } = effects[idx],
               name =
                 idx === 4 && (rack.glitchMode === 'Pump' || rack.glitchMode === 'Trance Gate')
                   ? rack.glitchMode
@@ -1025,14 +1122,19 @@ export function Effects() {
                   <GripVertical />
                 </div>
                 <button
+                  aria-label={(fx.on ? 'Disable ' : 'Enable ') + name}
                   className="fxicon"
                   title={(fx.on ? 'Disable ' : 'Enable ') + name}
                   aria-pressed={fx.on}
                   onClick={() => edit(() => (fx.on = !fx.on))}
                 >
-                  <Icon />
+                  <Power />
                 </button>
-                <button className="fxname" onClick={() => show(idx)}>
+                <button
+                  className="fxname"
+                  title={`Edit ${name} · ${fx.on ? 'On' : 'Off'}`}
+                  onClick={() => show(idx)}
+                >
                   {name}
                 </button>
                 <EffectMix index={idx} base={fx.mix} set={(n) => mix(idx, n)} />

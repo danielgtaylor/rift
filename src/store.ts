@@ -1,4 +1,5 @@
 import { beginGesture } from '../vmkit/web/controls.ts'
+import { shareFile } from '../vmkit/web/files.ts'
 import { Autosaves, draftIndex, type Draft, type Saved } from './autosave.ts'
 import type { ExportKind } from './export.ts'
 import { punchNames } from './pads.ts'
@@ -10,9 +11,11 @@ import { phoneLayout, touch } from './layout.ts'
 import { storageName } from './storage.ts'
 import { isClip } from './drums.ts'
 import { useSyncExternalStore } from 'react'
-import { audio, sampleData, samples, rate } from './audio.ts'
-import { Capture, type Source, type Take } from './capture.ts'
+import { audio, sampleData, samples, rate, nativeShare, saveFile, confirmsSave } from './audio.ts'
+import { projectFile, readProject } from './project.ts'
+import { Capture, type Source, type Review } from './capture.ts'
 import { StepEntry, holdSource, recordPosition } from './step-entry.ts'
+import { selectGridPattern, setChain, transportPattern } from './pattern-focus.ts'
 import {
   preset,
   newBeat,
@@ -64,12 +67,19 @@ export const state = {
   step: -1,
   mask: 0,
   pattern: 0,
+  pinnedPattern: null as number | null,
+  bar: 0,
   recording: false,
+  countIn: false,
+  startLoop: false,
+  countdown: 0,
   recordMode: 'Notes + FX' as 'Notes + FX' | 'Live mix',
   capture: null as Capture | null,
-  take: null as (Take & { session: Capture }) | null,
+  take: null as Review | null,
+  returnDraft: undefined as Draft | undefined,
   dirty: false,
   drafts: [] as Draft[],
+  olderAutosave: false,
   audition: false,
   metro: false,
   octave: 3,
@@ -91,7 +101,21 @@ export const state = {
   message: '',
   notice: '',
   loaded: false,
-  dialog: '' as '' | 'library' | 'save' | 'rename' | 'copy' | 'help' | 'export' | 'record',
+  tip: null as import('./examples.ts').Topic | null,
+  knob: null as import('./controls.tsx').Param | null,
+  dialog: '' as
+    | ''
+    | 'library'
+    | 'save'
+    | 'rename'
+    | 'copy'
+    | 'help'
+    | 'export'
+    | 'record'
+    | 'chain'
+    | 'resample'
+    | 'mic'
+    | 'knob',
   cell: null as null | { row: number; col: number; pattern: number; x: number; y: number },
   library: [] as string[],
   midi: '',
@@ -101,18 +125,20 @@ export const state = {
   offlineReady: false,
 }
 let toastTimer: number
-export function toast(message: string, compact?: string) {
+export function toast(message: string, compact?: string, duration = 2600) {
   // Short confirmations share the pattern monitor on touch screens.
   // Keep errors visible even when a dialog is open.
+  state.returnDraft = undefined
   state.notice = touch && compact && !state.writer ? compact : ''
   state.message = state.notice ? '' : message
   notify()
   clearTimeout(toastTimer)
   toastTimer = window.setTimeout(() => {
+    state.returnDraft = undefined
     state.message = ''
     state.notice = ''
     notify()
-  }, 2600)
+  }, duration)
 }
 const s = state
 tilt.onBend = (value) => {
@@ -125,7 +151,54 @@ audio.onError = (message) => {
   toast(message)
 }
 let stepStarted = 0
-audio.onStep = (step, pattern, mask, when) => {
+let countId = 0
+function armCount() {
+  s.countdown = 4
+  return ++countId
+}
+function cancelCount() {
+  if (!s.countdown) return
+  s.countdown = 0
+  if (audio.ready) audio.send('cancelCount', { mix: !!s.capture })
+  s.capture?.cancelCount()
+  s.capture = null
+  s.recording = false
+  notify()
+}
+audio.onCount = (id, beats) => {
+  if (countId !== id || !s.countdown) return
+  s.countdown = beats
+  if (!beats) {
+    if (s.capture) s.capture.begin()
+    if (!s.capture || s.capture.startLoop) {
+      s.playing = true
+      if (s.capture?.startLoop) {
+        s.bar = 0
+        s.mask = 0
+        s.pattern = s.song.pattern
+      } else s.pattern = activePattern()
+      s.step = -1
+      stepStarted = audio.context?.currentTime ?? 0
+      if (s.recording && s.punch >= 0) startPunchTake()
+    }
+  }
+  notify()
+}
+export function toggleStartLoop() {
+  s.startLoop = !s.startLoop
+  try {
+    localStorage.setItem(storageName + '.startLoop', String(s.startLoop))
+  } catch {}
+  notify()
+}
+export function toggleCountIn() {
+  s.countIn = !s.countIn
+  try {
+    localStorage.setItem(storageName + '.countIn', String(s.countIn))
+  } catch {}
+  notify()
+}
+audio.onStep = (step, pattern, mask, when, bar) => {
   if (!s.playing) return
   // Split a held pad at the bar line. A continuation must not restart
   // stutters, tape stops or other effects with a running playhead.
@@ -135,7 +208,7 @@ audio.onStep = (step, pattern, mask, when) => {
     changed()
   }
   stepStarted = when
-  Object.assign(s, { step, pattern, mask })
+  Object.assign(s, { step, pattern, mask, bar })
   notify()
 }
 
@@ -163,22 +236,41 @@ function snapshot(): Saved {
 }
 // Positive keys are project-switch history, negative keys are other windows.
 const sessions = new Autosaves(database)
+export const olderName = () => sessions.olderName()
 let openDraft: Draft | undefined
 const branchKey = storageName + '.branch'
 const legacyDraft = 1
 const sessionDrafts = new Map<number, Saved>()
 let autosave = 0
 let pending = false
+let saving = 0
+let autosaveFailed = false
+export function unsavedEdits() {
+  return (s.dirty && (pending || saving > 0 || autosaveFailed)) || sessionDrafts.size > 0
+}
 function saveCurrent() {
   pending = false
-  void sessions.write(snapshot()).then((others) => {
-    try { sessionStorage.setItem(branchKey, String(sessions.key)) } catch {}
-    const drafts = s.drafts.filter(d => d.key > 0)
-    if (others.length || drafts.length !== s.drafts.length) {
-      s.drafts = [...drafts, ...others]
-      notify()
-    }
-  }).catch(() => toast('Autosave failed. Check disk space.'))
+  saving++
+  void sessions
+    .write(snapshot())
+    .then((others) => {
+      autosaveFailed = false
+      try {
+        sessionStorage.setItem(branchKey, String(sessions.key))
+      } catch {}
+      const drafts = s.drafts.filter((d) => d.key > 0)
+      if (others.length || drafts.length !== s.drafts.length) {
+        s.drafts = [...drafts, ...others]
+        notify()
+      }
+    })
+    .catch(() => {
+      autosaveFailed = true
+      toast('Autosave failed. Save a copy before quitting.')
+    })
+    .finally(() => {
+      saving--
+    })
 }
 export function flushAutosave() {
   if (!autosave) return
@@ -197,20 +289,36 @@ function persist() {
 }
 export async function init() {
   try {
+    s.startLoop = localStorage.getItem(storageName + '.startLoop') === 'true'
+    s.countIn = localStorage.getItem(storageName + '.countIn') === 'true'
+  } catch {}
+  try {
     let preferred: number | undefined
-    try { preferred = Number(sessionStorage.getItem(branchKey)) } catch {}
-    const { saved, others } = await sessions.resume(preferred)
+    try {
+      preferred = Number(sessionStorage.getItem(branchKey))
+    } catch {}
+    const { saved, others, older, skipped } = await sessions.resume(preferred)
+    s.olderAutosave = older
+    s.drafts = others
     if (saved) {
       restore(saved)
       audio.sync(s.song)
     }
+    if (skipped) toast('Skipped an incomplete autosave. Check Projects & demos for other saves.')
+  } catch {
+    toast('Could not resume the last autosave')
+  }
+  try {
     const drafts: Draft[] | undefined = await db((x) => x.get(draftIndex))
-    if (drafts) s.drafts = drafts
+    if (drafts) s.drafts.unshift(...drafts)
     else {
       const last: Saved | undefined = await db((x) => x.get(legacyDraft))
-      if (last) s.drafts = [{ key: legacyDraft, name: last.song.name, time: 0 }]
+      if (last) s.drafts.unshift({ key: legacyDraft, name: last.song.name, time: 0 })
     }
-    s.drafts.push(...others)
+  } catch {
+    toast('Could not read earlier drafts')
+  }
+  try {
     await refresh()
   } catch {
     toast('Local storage unavailable')
@@ -273,41 +381,82 @@ export async function remove(name: string) {
 function rememberDraft() {
   // Browsing back and forth should never fill the history with duplicates.
   if (openDraft && s.drafts.some((d) => d.key === openDraft?.key && d.time === openDraft.time)) return
-  const history = s.drafts.filter(d => d.key > 0)
+  const history = s.drafts.filter((d) => d.key > 0)
   // Reserve an independent positive key so the draft is immediately available
   // in memory. The transaction uses add, so a collision cannot replace data.
   const [hi, lo] = crypto.getRandomValues(new Uint32Array(2))
   const key = 7 + (hi >>> 12) * 2 ** 32 + lo
   const previous = snapshot()
   const draft = { key, name: previous.song.name, time: Date.now() }
-  const withSessions = (ds: Draft[]) => [...ds, ...s.drafts.filter(d => d.key < 0)]
+  const withSessions = (ds: Draft[]) => [...ds, ...s.drafts.filter((d) => d.key < 0)]
   s.drafts = withSessions([draft, ...history.slice(0, 2)])
   sessionDrafts.set(key, previous)
-  void sessions.remember(draft, previous, history).then(drafts => {
-    sessionDrafts.delete(key)
-    if (s.drafts[0]?.key === key) {
-      s.drafts = withSessions(drafts)
-      notify()
-    }
-  }).catch(() => toast('Draft kept in memory only. Check storage before quitting.'))
+  void sessions
+    .remember(draft, previous, history)
+    .then((drafts) => {
+      sessionDrafts.delete(key)
+      if (s.drafts[0]?.key === key) {
+        s.drafts = withSessions(drafts)
+        notify()
+      }
+    })
+    .catch(() => toast('Draft kept in memory only. Check storage before quitting.'))
 }
-export async function load(name: string | number | Draft | null) {
-  if (s.capture || s.take) return toast('Finish your take before switching projects')
+export async function saveCopy() {
+  if (s.capture || s.take || s.recording) return toast('Finish your take before saving a copy')
+  try {
+    const file = projectFile(snapshot())
+    if (touch && !nativeShare) {
+      const result = await shareFile(file)
+      if (result === 'done' || result === 'cancelled') return
+    }
+    await saveFile(file, file.name)
+    toast(confirmsSave ? 'Project file saved' : 'Download requested · Check Downloads')
+  } catch (e) {
+    if (e instanceof Error && e.name === 'AbortError') return
+    toast('Could not save a .rift copy')
+  }
+}
+export const olderCopy = Symbol('older autosave')
+export async function load(name: string | number | Draft | File | typeof olderCopy | null) {
+  const importing = name instanceof File || name === olderCopy
+  if (s.capture || s.take || (importing && s.recording))
+    return toast('Finish your take before switching projects')
   let saved: Saved | undefined
   if (name === null) saved = { song: newBeat(s.library), clips: {}, dirty: false }
   else if (typeof name === 'number') saved = { song: preset(name), clips: {}, dirty: false }
-  else {
+  else if (importing) {
+    const version = edits
+    try {
+      saved = name === olderCopy
+        ? await sessions.olderCopy(s.library)
+        : { ...(await readProject(name)), dirty: true }
+    } catch (e) {
+      return toast(e instanceof Error ? e.message : 'Could not open this file')
+    }
+    if (edits !== version || s.capture || s.take || s.recording)
+      return toast('Project changed while opening the file. Try again.')
+  } else {
     const key = typeof name === 'string' ? name : name.key
     if (typeof key === 'number') saved = sessionDrafts.get(key)
-    saved ??= await (typeof key === 'number' && key < 0
-      ? sessions.open(key)
-      : db<Saved>((x) => x.get(key))).catch(() => undefined)
+    saved ??= await (
+      typeof key === 'number' && key < 0 ? sessions.open(key) : db<Saved>((x) => x.get(key))
+    ).catch(() => undefined)
   }
   if (!saved) return toast('Could not open this project')
   endPass()
   for (const id of s.keys.keys()) noteOff(id)
-  if (audio.ready) audio.send('unlatch')
+  // A project switch clears the old voices and effect history. Pressing Play
+  // in the same project keeps the current live performance going.
+  if (audio.ready && name !== null) audio.send('stop')
+  if (s.returnDraft) {
+    s.returnDraft = undefined
+    s.message = ''
+  }
+  const previousDraft = s.dirty ? s.drafts[0] : undefined
+  const leaving = s.dirty && !openDraft
   if (s.dirty) rememberDraft()
+  const draftToOffer = leaving && previousDraft !== s.drafts[0] ? s.drafts[0] : undefined
   mark()
   project = Symbol()
   s.writer = null
@@ -322,7 +471,7 @@ export async function load(name: string | number | Draft | null) {
     if (touch) s.page = 'Sequencer'
   }
   const volume = s.song.volume
-  restore({ ...saved, draft: name && typeof name === 'object' ? name : undefined })
+  restore({ ...saved, draft: name && typeof name === 'object' && 'key' in name ? name : undefined })
   s.song.volume = volume
   fitKeys()
   if (s.playing) s.step = -1
@@ -331,8 +480,15 @@ export async function load(name: string | number | Draft | null) {
   s.modTab = 0
   changed(false)
   if (s.playing) audio.send('start')
+  if (draftToOffer) {
+    toast('Draft kept · ' + draftToOffer.name, undefined, 7000)
+    s.returnDraft = draftToOffer
+    notify()
+  } else if (importing)
+    toast('Opened a copy · Save project to keep it in My projects', 'Opened a copy')
 }
 function restore(data: Saved, keepPosition = false) {
+  s.tip = null
   s.routing = null
   openDraft = data.draft
   s.dirty = data.dirty ?? true
@@ -359,13 +515,15 @@ function restore(data: Saved, keepPosition = false) {
     audio.node?.port.postMessage({ type: 'sample', id: +i, buffer })
   }
   if (!keepPosition) {
+    s.pinnedPattern = null
     s.pattern = s.song.pattern
+    s.bar = 0
     if (!s.playing) s.step = -1
   }
 }
 function historyItem() {
   const cursor = s.writer && { pattern: s.writer.pattern, track: selectedTrack(), column: s.writer.column }
-  return { ...snapshot(), cursor, project }
+  return { ...snapshot(), cursor, project, pinnedPattern: s.pinnedPattern }
 }
 const past: ReturnType<typeof historyItem>[] = [],
   future: ReturnType<typeof historyItem>[] = []
@@ -414,6 +572,7 @@ export function gesture() {
 export const canUndo = (redo = false) => (redo ? future : past).length > 0
 export function undo(redo = false) {
   wheel = null
+  if (s.take) return
   if (s.capture && s.capture.source !== 'Live mix') return toast('Finish the sample take before undoing')
   const data = (redo ? future : past).pop()
   if (!data) {
@@ -425,9 +584,13 @@ export function undo(redo = false) {
   s.notice = ''
   ;(redo ? past : future).push(historyItem())
   const keepPosition =
-    project === data.project && s.song.chain === data.song.chain && s.song.pattern === data.song.pattern
+    project === data.project &&
+    s.song.chain === data.song.chain &&
+    s.song.pattern === data.song.pattern &&
+    s.song.order?.join() === data.song.order?.join()
   project = data.project
   restore(data, keepPosition)
+  if (!keepPosition) s.pinnedPattern = data.pinnedPattern
   if (s.writer) {
     const cursor = data.cursor
     s.writer.move(
@@ -454,7 +617,15 @@ export function edit(action: () => void, content = true) {
 // Auditioning one track or looping a bar of a factory demo shouldn't
 // replace the unsaved song we just left. Named projects still track edits.
 export const isDemo = () => presets.some((p) => p.name === s.song.name)
+export function focusPattern(pattern: number) {
+  if (selectGridPattern(s, pattern)) changed(false)
+  else notify()
+}
+export function changeChain(enabled: boolean, order = s.song.order, custom = false) {
+  edit(() => setChain(s, enabled, order), custom || !isDemo())
+}
 export function play() {
+  if (s.countdown) return cancelCount()
   if (s.playing) endPass()
   s.playing = !s.playing
   stepStarted = audio.context?.currentTime ?? 0
@@ -473,6 +644,7 @@ export function stop() {
   s.step = -1
   s.mask = 0
   s.pattern = s.song.pattern
+  s.bar = 0
   panic()
   audio.send('stop')
 }
@@ -483,6 +655,7 @@ function markPass() {
 }
 const writingBlocked = 'Stop recording to write individual steps'
 function endPass() {
+  cancelCount()
   const now = performance.now()
   for (const take of new Set([...recordingNotes.values()].map((held) => held.take))) take.finish(s.song, now)
   punchTake?.finish(s.song, punchPosition())
@@ -494,6 +667,7 @@ function endPass() {
   if (s.message === writingBlocked) s.message = ''
 }
 export function record() {
+  if (s.countdown) return cancelCount()
   if (s.capture) {
     s.capture.stop?.()
     notify()
@@ -508,31 +682,33 @@ export function record() {
     // state before showing an armed note recorder.
     s.cell = null
     s.routing = null
+    // Live notes and Punch FX land on the playing bar, even when a
+    // different pattern was pinned before arming Notes + FX.
+    s.pinnedPattern = null
     s.recording = true
-    if (!s.playing) {
-      play()
-      if (s.punch >= 0 && s.step < 0) {
-        audio.send('punch', livePunch)
-        audio.send('punchMove', livePunch)
-      }
+    if (s.countIn && !s.playing) audio.send('count', { id: armCount() })
+    else {
+      if (!s.playing) play()
+      if (s.punch >= 0) startPunchTake()
     }
-    if (s.punch >= 0) startPunchTake()
   }
   notify()
 }
-export function startTake(source: Source) {
+export function startTake(source: Source, arm = false, slot = s.slot) {
   if (s.capture || s.take || s.recording) return
   s.writer = null
-  const session = new Capture(
-    source,
-    s.slot,
-    source === 'Live mix' ? s.song.name : s.song.tracks[s.slot].name,
-  )
+  if (arm && !s.playing) panic(true)
+  const session = new Capture(source, slot, source === 'Live mix' ? s.song.name : s.song.tracks[slot].name)
   s.capture = session
+  session.startLoop = source === 'Live mix' && s.startLoop && !s.playing
+  const count = source === 'Live mix' && s.countIn && !s.playing ? armCount() : 0
   notify()
-  void session
-    .start((result) => {
+  void session.start(
+    (result) => {
+      if (session !== s.capture) return
+      s.countdown = 0
       s.capture = null
+      if (!result) return notify()
       if (result instanceof Error) return toast(result.message)
       if (s.playing) play()
       panic()
@@ -540,20 +716,36 @@ export function startTake(source: Source) {
       s.cell = null
       s.routing = null
       s.focus = false
+      s.tip = null
       s.take = { ...result, session }
       notify()
-    })
-    .then(notify)
+    },
+    count,
+    arm,
+    () => {
+      if (session !== s.capture) return
+      if (session.startLoop && !count && session.status === 'Recording') {
+        s.playing = true
+        s.pattern = s.song.pattern
+        s.step = -1
+        s.bar = 0
+        s.mask = 0
+      }
+      notify()
+    },
+  )
 }
-export function keepTake(clear: boolean) {
+export function keepTake(clear: boolean, bounds?: { trim: number; end: number }) {
   if (!s.take?.buffer) return
   const {
     buffer,
+    clipName,
     session: { slot, source },
   } = s.take
   s.take = null
   edit(() => {
-    replaceClip(slot, buffer, source + ' take')
+    replaceClip(slot, buffer, clipName || source + ' take')
+    if (bounds) Object.assign(s.song.tracks[slot], bounds)
     if (clear) for (const rows of s.song.patterns) rows[slot].fill(null)
   })
   selectTrack(slot)
@@ -561,7 +753,7 @@ export function keepTake(clear: boolean) {
     s.fullKeys = false
     s.page = 'Sound'
   }
-  toast('Take added to pad ' + (slot - synthCount + 1) + ' · Undo to restore', 'Take added')
+  toast('Replaced pad ' + (slot - synthCount + 1) + ' · Undo to restore', 'Pad replaced · Undo')
 }
 export function toggleAudition() {
   if (!s.writer) return
@@ -569,7 +761,8 @@ export function toggleAudition() {
   s.audition = !s.audition
   notify()
 }
-export function panic() {
+export function panic(clearTails = false) {
+  cancelCount()
   if (s.recording) endPass()
   resetContacts()
   s.writer?.move()
@@ -580,10 +773,11 @@ export function panic() {
   s.choosePad = -1
   s.bend = 0
   s.mod = 0
-  if (audio.ready) audio.send('panic')
+  if (audio.ready) audio.send('panic', { clearTails })
   notify()
 }
 const recordingNotes = new Map<string, { take: NoteTake; tone: number }>()
+let introducedWriting = false
 export function beginWriting(track: number, pattern: number, column: number) {
   if (s.recording) return toast(writingBlocked)
   selectTrack(track)
@@ -592,6 +786,10 @@ export function beginWriting(track: number, pattern: number, column: number) {
   s.writer = new StepEntry(pattern)
   s.writer.move(column)
   revealStep()
+  if (!introducedWriting) {
+    introducedWriting = true
+    toast('Play a key or chord · Lift to advance')
+  }
   notify()
 }
 export function finishWriting() {
@@ -640,8 +838,18 @@ function endPattern() {
   s.writer = null
   toast('End of pattern · Back to free play', 'Free play')
 }
-function capture(row: number, note: number, velocity: number, id?: string) {
-  if (s.routing || s.take || s.dialog || s.cell) return
+function inputPosition() {
+  const elapsed = (audio.context?.currentTime ?? 0) - stepStarted
+  return recordPosition(s.song, s.pattern, s.step, elapsed, s.bar)
+}
+function capture(
+  row: number,
+  note: number,
+  velocity: number,
+  id?: string,
+  position?: ReturnType<typeof inputPosition>,
+) {
+  if (s.routing || s.take || s.dialog || s.tip || s.cell || s.countdown) return
   if (s.writer && !s.audition && id) {
     const { pattern, column } = s.writer
     const steps = s.song.patterns[pattern][row]
@@ -652,8 +860,7 @@ function capture(row: number, note: number, velocity: number, id?: string) {
     return
   }
   if (!s.recording) return
-  const elapsed = (audio.context?.currentTime ?? 0) - stepStarted
-  const { pattern, column: i } = recordPosition(s.song, s.pattern, s.step, elapsed)
+  const { pattern, column: i } = position ?? inputPosition()
   const steps = s.song.patterns[pattern][row]
   // A live hit is already sounding. Don't play it again at the next boundary.
   if (i !== s.step) audio.send('monitor', { track: row, pattern, column: i })
@@ -690,9 +897,10 @@ export function noteOn(note: number, id: string, velocity = 0.84, pressure?: num
   s.keys.set(id, { note, track, down: performance.now() })
   velocity = tilt.strike(velocity)
   if (!playsNotes(s.song.tracks[track])) return hit(track, velocity)
-  audio.send('note', { note, id, velocity, part: track, tilt: tilt.bend })
+  const position = s.playing ? inputPosition() : undefined
+  audio.send('note', { note, id, velocity, part: track, tilt: tilt.bend, column: position?.column })
   if (pressure !== undefined) keyPressure(id, pressure)
-  capture(track, note, velocity, id)
+  capture(track, note, velocity, id, position)
   notify()
 }
 export function noteOff(id: string, retarget = false) {
@@ -768,7 +976,7 @@ export function punch(slot: number, owner?: string | number, mix = 1) {
   s.punchOwner = owner
   livePunch = { index: slot < 0 ? -1 : s.song.pads[slot], x: 0, y: 0, mix }
   audio.send('punch', { index: livePunch.index, mix })
-  if (s.recording && slot >= 0) startPunchTake()
+  if (s.recording && !s.countdown && slot >= 0) startPunchTake()
   notify()
 }
 function reserved(slot: number) {
@@ -815,6 +1023,12 @@ function putClip(slot: number, buffer: Float32Array) {
 function installClip(slot: number, buffer: Float32Array) {
   Object.assign(s.song.tracks[slot], { sample: putClip(slot, buffer), trim: 0, end: 1 })
 }
+export function linkedOscillators(slot: number) {
+  return s.song.parts.flatMap((part, p) => {
+    const oscs = part.oscs.flatMap((o, n) => (o.wave === padWave + slot - synthCount ? ['AB'[n]] : []))
+    return oscs.length ? [s.song.tracks[p].name + ' ' + oscs.join('+')] : []
+  })
+}
 export function copySample(slots: number[], settings: boolean) {
   const from = s.slot
   if (!slots.length || slots.includes(from) || slots.some(reserved)) return
@@ -847,15 +1061,27 @@ function replaceClip(slot: number, buffer: Float32Array, name: string) {
   Object.assign(s.song.tracks[slot], { name: name.slice(0, 20), tune: 0, reverse: false })
 }
 export async function importClip(slot: number, file: Blob, name: string) {
-  if (reserved(slot)) return
+  if (s.capture || s.recording || s.take) return toast('Finish your take before importing')
   const song = s.song
   try {
     const buffer = await audio.decode(file)
     if (buffer.length < 100) throw Error('Clip too short')
-    if (song !== s.song || reserved(slot)) return
-    edit(() => replaceClip(slot, buffer, name))
-    selectTrack(slot)
-    hit(slot)
+    if (song !== s.song || s.capture || s.recording || s.take) return
+    if (s.playing) play()
+    panic()
+    s.dialog = ''
+    s.routing = null
+    s.cell = null
+    s.writer = null
+    s.choosePad = -1
+    s.tip = null
+    s.take = {
+      blob: file,
+      buffer,
+      clipName: name,
+      session: { slot, source: 'Import', name: song.tracks[slot].name },
+    }
+    notify()
   } catch (e) {
     toast(e instanceof Error ? e.message : 'Could not load sample')
   }
@@ -907,7 +1133,7 @@ export const keyOctave = () => (s.sampleSelected ? s.sampleOctave : s.octave)
 // Center C4 on touch keyboards so a sample can go both lower and higher right away.
 export const firstKey = (octaves = 2) =>
   (keyOctave() + 1) * 12 - (s.sampleSelected ? (octaves === 1 ? 5 : 12) : 0)
-export const activePattern = () => (s.step >= 0 && s.song.chain ? s.pattern : s.song.pattern)
+export const activePattern = () => transportPattern(s)
 
 export function currentPart() {
   return s.song.parts[s.part]

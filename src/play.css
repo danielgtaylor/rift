@@ -469,3 +469,44 @@ main:has(.routing) .routing {
   white-space: nowrap;
   color: var(--muted);
 }
+
+.dialog.modes .count-option b {
+  width: 100%;
+  align-items: center;
+}
+.count-option strong {
+  margin-left: auto;
+  font-size: 0.95em;
+}
+.topbar .transport .counting {
+  color: #ffd387;
+  background: #423423;
+  border: 1px solid #846339;
+  min-width: 12em;
+  font-variant-numeric: tabular-nums;
+}
+.counting > i {
+  display: flex;
+  gap: 3px;
+}
+.counting > i > i {
+  width: 5px;
+  height: 14px;
+  border-radius: 2px;
+  background: #766245;
+}
+.counting > i > i.lit {
+  background: #ffd387;
+  box-shadow: 0 0 5px #ffc77770;
+}
+.phone .transport .counting {
+  min-width: 0;
+}
+.phone .transport .counting > i {
+  display: none;
+}
+@media (max-width: 420px) {
+  .phone .transport .record-mode svg:first-child:not(:last-child) {
+    display: none;
+  }
+}

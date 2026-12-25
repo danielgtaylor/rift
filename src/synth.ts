@@ -8,6 +8,7 @@ import {
   type Track,
   type PressureCurve,
 } from './model.ts'
+import { Filter } from './filter.ts'
 import { Bow } from './cello.ts'
 import { sawWave, basicWave, noiseWave, Noise, sineWave } from './basic.ts'
 import { Hammer } from './piano.ts'
@@ -29,54 +30,6 @@ const unisonOffset = 0.111
 // ratios is intentionally uneven on either side of the central pitch.
 const jpSpread = [-0.11, -0.062, -0.0195, 0, 0.0199, 0.0622, 0.107]
 
-// Topology-preserving state-variable filter. Each part owns its own stereo history.
-class Filter {
-  i1 = 0
-  i2 = 0
-  i3 = 0
-  i4 = 0
-  // Three or four trapezoidal one-poles. Solve the linear feedback path
-  // at the current sample, then soften the input to the first pole.
-  ladder(x: number, g: number, feedback: number, acid: boolean) {
-    const a = g / (1 + g)
-    const b = 1 - a
-    let state = (this.i1 * a + this.i2) * a + this.i3
-    if (!acid) state = state * a + this.i4
-    const loop = a * a * a * (acid ? 1 : a)
-    const input = (x - feedback * state * b) / (1 + feedback * loop)
-    let out = Math.tanh(input) * a + this.i1 * b
-    this.i1 = 2 * out - this.i1
-    out = a * out + this.i2 * b
-    this.i2 = 2 * out - this.i2
-    const band = out
-    out = a * out + this.i3 * b
-    this.i3 = 2 * out - this.i3
-    if (acid) return (out + 0.82 * (band - out)) * (1 + feedback * 0.54)
-    out = a * out + this.i4 * b
-    this.i4 = 2 * out - this.i4
-    return out * (1 + feedback * 0.37)
-  }
-  run(x: number, g: number, k: number, a: number, type: number) {
-    if (type >= 6) return this.ladder(x, g, k, type === 6)
-    if (type === 5) x = Math.tanh(x * 1.25)
-    const band = a * (this.i1 + g * (x - this.i2)),
-      low = this.i2 + g * band
-    this.i1 = 2 * band - this.i1
-    this.i2 = 2 * low - this.i2
-    if (type === 1 || type === 5) {
-      const second = type === 5 ? 1 / (1 + g * (g + 1.25)) : a
-      const b = second * (this.i3 + g * (low - this.i4)),
-        y = this.i4 + g * b
-      this.i3 = 2 * b - this.i3
-      this.i4 = 2 * y - this.i4
-      return y
-    }
-    if (type === 2) return x - k * band - low
-    if (type === 3) return band
-    if (type === 4) return x - k * band
-    return low
-  }
-}
 interface Voice {
   id: string | undefined
   note: number
@@ -89,6 +42,7 @@ interface Voice {
   bend: number
   bendStart: number
   pitch: number
+  tilt: number
   glide: number
   slide: number
   slideTime: number
@@ -151,6 +105,16 @@ export class Synth {
   constructor(rate: number) {
     this.amps = [new Stack(rate), new Stack(rate)]
   }
+  // Armed resampling needs a genuinely silent bus, including filter and amp
+  // memory. A normal key-up still uses the instrument's release envelope.
+  clearTail() {
+    this.voices.length = 0
+    this.left = new Filter()
+    this.right = new Filter()
+    this.ampTail = 0
+    this.ampTrace.fill(0)
+    for (const amp of this.amps) amp.reset()
+  }
   left = new Filter()
   right = new Filter()
   modulation = new Modulation()
@@ -190,9 +154,21 @@ export class Synth {
   ) {
     const mono = patch?.mode === 'Mono' || patch?.mode === 'Legato'
     const previous = mono ? this.voices.at(-1) : undefined
-    const connected = previous && previous.age < previous.gate
+    // The transport hits whole samples, while a gate can end between two.
+    // Adjoining clocked notes meet before render enters the release stage.
+    const clocked = (id === 'seq' && previous?.id === 'seq') ||
+      (id.startsWith('arp:') && previous?.id?.startsWith('arp:'))
+    const live = gate === Infinity || id.startsWith('arp:')
+    const connected =
+      previous &&
+      (previous.age < previous.gate ||
+        (clocked && previous.stage !== 3 && previous.age === Math.ceil(previous.gate)))
     const legato = connected && patch?.mode === 'Legato'
-    const from = connected ? previous.pitch : patch?.mode === 'Mono' ? this.lastPitch : 0
+    const from = connected
+      ? previous.pitch * (live ? 2 ** (-previous.tilt / 12) : 1)
+      : patch?.mode === 'Mono'
+        ? this.lastPitch
+        : 0
     const expression = new Expression(curve)
     if (mono) {
       this.monoPatch = patch
@@ -231,6 +207,7 @@ export class Synth {
       bend,
       bendStart,
       frequency,
+      tilt: 0,
       glide: 0,
       pitch: slideTime ? from : frequency,
       slide: slideTime ? Math.log2(from / frequency) : 0,
@@ -290,7 +267,7 @@ export class Synth {
       v.expression.update(track.aftertouch, rate, v.age, v.gate)
       pressure = Math.max(pressure, v.expression.pressure)
     }
-    this.modulation.applyPressure(track.aftertouch, pressure)
+    this.modulation.applyPressure(track.aftertouch, pressure, rate)
     const m = this.modulation.values,
       f = p.filter,
       e = p.env
@@ -302,14 +279,17 @@ export class Synth {
     let peak = 0
     for (const v of this.voices) {
       peak = Math.max(peak, v.level)
+      // Freeze the sounding pitch at key-up, including tilt and aftertouch.
+      if (v.age >= v.gate) continue
       const live = v.gate === Infinity || v.id?.startsWith('arp:')
-      if (live || v.slideTime || v.bend || (v.expression.curve && v.age < v.gate)) {
+      if (live || v.slideTime || v.bend || v.expression.curve) {
+        if (live) v.tilt = tilt
         if (v.bend) {
           const t = clamp((v.expression.fraction(v.age, v.gate) - v.bendStart) / (1 - v.bendStart))
           v.glide = v.bend * t * t * (3 - 2 * t)
         }
         const slide = v.slideTime ? v.slide * Math.max(0, 1 - v.age / v.slideTime) : 0
-        v.pitch = v.frequency * 2 ** (slide + (v.glide + v.expression.pitch + (live ? tilt : 0)) / 12)
+        v.pitch = v.frequency * 2 ** (slide + (v.glide + v.expression.pitch + v.tilt) / 12)
       }
     }
     const c = filterSlot

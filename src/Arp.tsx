@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronUp, X } from 'lucide-react'
 import { audio } from './audio.ts'
+import { gridPattern, transportPattern } from './pattern-focus.ts'
 import { arpOrders, arpRates, arpTone, arpPool, rhythmStart } from './arp.ts'
 import { clamp, colors, noteName, pct, playsNotes } from './model.ts'
 import { drag, MenuSelect, Slider, tint, Toggle } from './controls.tsx'
@@ -82,7 +83,8 @@ function ArpTrace() {
       const live =
         audio.visual.held[t] ?? [...s.keys.values()].filter((k) => k.track === t).map((k) => k.note)
       const column = s.writer?.column ?? Math.max(0, s.step)
-      const row = s.song.patterns[s.writer?.pattern ?? (s.step < 0 ? s.song.pattern : s.pattern)][t]
+      const pattern = s.writer?.pattern ?? (s.playing ? transportPattern(s) : gridPattern(s))
+      const row = s.song.patterns[pattern][t]
       const origin = row
         .slice(0, column + 1)
         .map(Boolean)
@@ -94,7 +96,7 @@ function ArpTrace() {
       const note = voices
         ? [...voices].reverse().find((v) => v.stage < 3)?.note
         : [...audio.visual.heads].reverse().find((h) => h.track === t)?.note
-      const offset = live.length ? 0 : rhythmStart(arp, Math.max(0, origin))
+      const offset = rhythmStart(arp, live.length ? (audio.visual.arpOrigins[t] ?? 0) : Math.max(0, origin))
       const pool = arpPool(arp, notes)
       const sequence = Array.from({ length: 16 }, (_, i) => arpTone(arp, pool, i)?.note ?? 60)
       const low = Math.min(...sequence),
@@ -203,6 +205,15 @@ export function ArpControls() {
               </button>
             </div>
             <ArpTrace />
+            <div className="arp-clock">
+              <MenuSelect
+                label="Arp rhythm start"
+                list={['Sync', 'Retrigger']}
+                index={arp.retrigger ? 1 : 0}
+                select={(n) => edit(() => (arp.retrigger = n === 1))}
+              />
+              <small>{arp.retrigger ? 'Restart with each chord' : 'Follow the playing bar'}</small>
+            </div>
             <div className="arp-selects">
               <MenuSelect
                 label="Arp order"
