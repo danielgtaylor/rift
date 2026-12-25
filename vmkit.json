@@ -2,6 +2,7 @@
   "files": [
     "slider.css",
     "theme.css",
+    "tools/check.mjs",
     "tools/offline.mjs",
     "tools/standalone.mjs",
     "tools/worker.js",
