@@ -854,6 +854,9 @@ export function Grid({ phone = false }: { phone?: boolean }) {
                   }}
                 >
                   <Icon />
+                  <span className="lamp">
+                    <Icon />
+                  </span>
                 </button>
                 <button
                   className={

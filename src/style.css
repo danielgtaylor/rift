@@ -796,18 +796,46 @@ header {
   height: 95%;
   max-height: 2.3em;
   border-radius: 5px;
+  position: relative;
 }
 .track-icon svg {
   width: 1.22em;
   height: 1.22em;
   stroke-width: 2;
 }
-.track-icon.lit,
+/* The song switches these lights many times per second. A colour fade would
+   repaint the page on every frame, so only the lamp fades, on its own layer. */
+.step,
+.track-icon,
+.lane-picker button,
+.pads button,
+.sample-pads button,
+.rhythm button {
+  transition: none;
+}
+.lamp,
 .sample-pads button.lit,
 .pads button.held {
   color: #151723;
   background: var(--accent);
   box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 26%, transparent);
+}
+/* Drawn above the row, so that the row needs no layer of its own. */
+.lamp {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: inherit;
+  opacity: 0;
+  transition: opacity 0.12s;
+  will-change: opacity;
+  pointer-events: none;
+}
+.lit > .lamp {
+  opacity: 1;
 }
 .track-name {
   flex: 1;
@@ -861,7 +889,6 @@ header {
   font-weight: 680;
   font-size: 0.88em;
   color: #102933;
-  transition: background-color 60ms;
   min-width: 0;
   overflow: hidden;
   min-height: 0;
