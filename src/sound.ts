@@ -7,7 +7,7 @@ import { frameCount as count, padSize } from './wavetable.ts'
 export const tau = Math.PI * 2
 const sin = Math.sin
 const size = 1024
-const sine = Float32Array.from({ length: size }, (_, i) => sin((tau * i) / size))
+export const sine = Float32Array.from({ length: size }, (_, i) => sin((tau * i) / size))
 // The strength of harmonic k in the banks that are a stack of plain sines.
 const harmonics = 36
 function harmonic(type: number, k: number, z: number) {

@@ -1,5 +1,9 @@
 import type { PressureCurve } from './model.ts'
 
+// Knobs, LFOs and pressure move once every 16 frames and hold still between.
+// So sound is rendered in chunks of at most this many frames.
+export const chunkFrames = 16
+
 // Control slots are shared by the renderer, the routing menu and the audio engine.
 // Keep the order stable for saved projects.
 export const destinations = [
@@ -99,7 +103,7 @@ export function lfoValue(l: Lfo, cycle: number) {
 }
 function smoothPressure(value: number, target: number, rate: number) {
   const delta = target - value
-  return Math.abs(delta) < 0.00001 ? target : value + delta * Math.min(1, (16 / rate) * 145)
+  return Math.abs(delta) < 0.00001 ? target : value + delta * Math.min(1, (chunkFrames / rate) * 145)
 }
 // Note-specific routes stay on the voice, including during a release.
 // Shared controls (filter, oscillator settings and racks) follow the

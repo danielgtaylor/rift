@@ -4,26 +4,28 @@ import {
   guitarWave,
   jpWave,
   pianoWave,
+  type Osc,
   type Patch,
   type Track,
   type PressureCurve,
 } from './model.ts'
 import { Filter } from './filter.ts'
 import { Bow } from './cello.ts'
-import { sawWave, basicWave, noiseWave, Noise, sineWave } from './basic.ts'
+import { edge, basicWave, noiseWave, Noise, sineWave } from './basic.ts'
 import { Hammer } from './piano.ts'
 import { Pick, Stack } from './guitar.ts'
 import {
   Expression,
   Modulation,
+  chunkFrames,
   filterSlot,
   envelopeSlot,
   pitchSlot,
   panSlot,
   volumeSlot,
 } from './modulation.ts'
-import { wave, tau } from './sound.ts'
-import { padWave } from './wavetable.ts'
+import { wave, banks, sine, tau } from './sound.ts'
+import { padWave, padSize, frameCount } from './wavetable.ts'
 
 const unisonOffset = 0.111
 // Seven saws share the existing eight unison slots. Spread in frequency
@@ -117,6 +119,139 @@ export function oscillator(
   }
 }
 
+// One chunk of one synth at a time is worked out in here. First the sum of its
+// voices, with strings apart as they go through the guitar amp.
+const sumL = new Float64Array(chunkFrames)
+const sumR = new Float64Array(chunkFrames)
+const stringsL = new Float64Array(chunkFrames)
+const stringsR = new Float64Array(chunkFrames)
+// Then the voice being added: its level on each frame, and the phase step and
+// stereo gain of each unison copy.
+const envelope = new Float64Array(chunkFrames)
+const steps = new Float64Array(8)
+const gainL = new Float64Array(8)
+const gainR = new Float64Array(8)
+
+// Waves that are nothing but their bank: no decay, noise or recording.
+const isPlain = (id: number) => id < 8 || id === 10 || id === 11 || id === 16 || id === 17 || id === 19
+// The same sound as wave(), with everything that holds still for the chunk
+// worked out beforehand.
+function addTable(
+  n: number,
+  phases: Float64Array,
+  first: number,
+  copies: number,
+  bank: Float32Array,
+  size: number,
+  position: number,
+  warp: number,
+) {
+  const scan = Math.min(position * frameCount, frameCount - 0.0001),
+    row = scan | 0,
+    blend = scan - row,
+    here = row * size,
+    next = here + size,
+    mask = size - 1,
+    bend = warp * 0.19
+  for (let u = 0; u < copies; u++) {
+    const step = steps[u],
+      l = gainL[u],
+      r = gainR[u]
+    let phase = phases[first + u]
+    for (let i = 0; i < n; i++) {
+      const x = phase - Math.floor(phase)
+      const at = (x + bend * sine[(((x * 1024) | 0) * 2) & 1023]) * size
+      const whole = Math.floor(at),
+        a = whole & mask,
+        b = (a + 1) & mask,
+        f = at - whole
+      const p = bank[here + a],
+        q = bank[next + a]
+      const low = p + (bank[here + b] - p) * f
+      const high = q + (bank[next + b] - q) * f
+      const y = (low + (high - low) * blend) * envelope[i]
+      sumL[i] += y * l
+      sumR[i] += y * r
+      phase += step
+    }
+    phases[first + u] = phase
+  }
+}
+
+function addSaws(n: number, phases: Float64Array, first: number, copies: number) {
+  for (let u = 0; u < copies; u++) {
+    const step = steps[u],
+      l = gainL[u],
+      r = gainR[u]
+    let phase = phases[first + u]
+    // A saw above half the sample rate stays silent, but keeps its place.
+    if (step >= 0.5) phase += step * n
+    else
+      for (let i = 0; i < n; i++) {
+        const x = phase - Math.floor(phase)
+        const y = (1 - 2 * x + edge(x, step)) * envelope[i]
+        sumL[i] += y * l
+        sumR[i] += y * r
+        phase += step
+      }
+    phases[first + u] = phase
+  }
+}
+
+// All other sources, one frame and one unison copy at a time.
+function addFrames(
+  n: number,
+  v: Voice,
+  o: number,
+  osc: Osc,
+  position: number,
+  warp: number,
+  rate: number,
+) {
+  const id = osc.wave,
+    first = o * 8,
+    start = v.age / rate,
+    root = v.note + osc.tune
+  const recording =
+    id === pianoWave
+      ? ((v.hammers ??= [])[o] ??= new Hammer(root))
+      : id === celloWave
+        ? ((v.bows ??= [])[o] ??= new Bow(root))
+        : undefined
+  const L = id === guitarWave ? stringsL : sumL,
+    R = id === guitarWave ? stringsR : sumR
+  const pick =
+    id === guitarWave ? ((v.picks ??= [])[o] ??= new Pick(root, v.stroke + o, v.velocity)) : undefined
+  // Exponential decays shrink by the same factor on each frame.
+  let strike = strikeDecay(id, warp, start),
+    string = stringDecay(id, warp, start),
+    drop = id === 14 ? position * 4 * Math.exp(-start * (32 + warp * 95)) : 0
+  const strikeStep = strikeDecay(id, warp, 1 / rate),
+    stringStep = stringDecay(id, warp, 1 / rate),
+    dropStep = drop && Math.exp(-(32 + warp * 95) / rate)
+  for (let i = 0; i < n; i++) {
+    for (let u = 0; u < osc.voices; u++) {
+      const k = first + u,
+        phase = v.phases[k],
+        step = steps[u] * (1 + drop)
+      let y = 0
+      if (recording) y = recording.read(u, phase - u * unisonOffset - o * 0.29, v.velocity, position, warp)
+      else if (pick) y = pick.read(u, phase - u * unisonOffset - o * 0.29, start + i / rate, position, warp)
+      else if (id === noiseWave)
+        y = ((v.noise ??= [])[k] ??= new Noise(v.seed + v.stroke * 7919 + k * 104729)).read(position, warp)
+      else if (id < sineWave) y = oscillator(id, phase, position, warp, v, strike, string)
+      else if (step < 0.5) y = basicWave(id, phase, position, warp, step)
+      y *= envelope[i]
+      L[i] += y * gainL[u]
+      R[i] += y * gainR[u]
+      v.phases[k] = phase + step
+    }
+    strike *= strikeStep
+    string *= stringStep
+    drop *= dropStep
+  }
+}
+
 export class Synth {
   tables: Float32Array[] = []
   amps: Stack[]
@@ -153,8 +288,6 @@ export class Synth {
   sustain = 0
   volL = 0
   volR = 0
-  outL = 0
-  outR = 0
   positions = [0, 0]
   warp = [0, 0]
   levels = [0, 0]
@@ -293,7 +426,7 @@ export class Synth {
       } else v.gate = Math.min(v.age, v.gate)
     }
   }
-  // Resolve parameters every 16 audio frames, independently of UI refresh.
+  // Resolve parameters once every chunkFrames, independently of UI refresh.
   control(p: Patch, track: Track, beat: number, rate: number, bend: number, mod: number, tilt = 0) {
     if (this.monoPatch) this.monoPatch = p
     if (this.monoPatch && (!p.mode || p.mode === 'Poly')) {
@@ -301,7 +434,7 @@ export class Synth {
       this.monoPatch = undefined
       this.lastPitch = 0
     }
-    this.modulation.update(p.lfos, beat, 16 / rate)
+    this.modulation.update(p.lfos, beat, chunkFrames / rate)
     let pressure = 0
     for (const v of this.voices) {
       v.expression.update(track.aftertouch, rate, v.age, v.gate)
@@ -370,137 +503,108 @@ export class Synth {
       }
     }
   }
-  render(p: Patch, rate: number) {
-    let l = 0,
-      r = 0,
-      guitarL = 0,
-      guitarR = 0
+  // Write a voice's level for the next n frames. Returns how many of them it
+  // still sounds, which is fewer once its release ends.
+  private shape(v: Voice, n: number, rate: number) {
+    const { attack, decay, sustain, release } = this
+    let { stage, progress, level } = v
+    let i = 0
+    for (; i < n; i++) {
+      if (v.age + i >= v.gate && stage !== 3) {
+        v.release = level
+        stage = 3
+        progress = 0
+      }
+      if (stage === 0) {
+        level = progress
+        progress += 1 / attack
+        if (progress >= 1) {
+          progress = 0
+          stage = 1
+        }
+      } else if (stage === 1) {
+        level = sustain + (1 - sustain) * (1 - progress) ** 2
+        progress += 1 / decay
+        if (progress >= 1) {
+          progress = 0
+          stage = 2
+        }
+      } else if (stage === 2) {
+        level = sustain
+        progress = Math.min(1, progress + 2 / rate)
+      } else {
+        level = v.release * (1 - progress) ** 2
+        progress += v.fade ? 1 / (rate * 0.003) : 1 / release
+        if (progress >= 1 || level < 0.00001) break
+      }
+      envelope[i] = level
+    }
+    v.stage = stage
+    v.progress = progress
+    v.level = level
+    return i
+  }
+  // Fill L and R with the next n frames, at most one chunk. The caller makes
+  // sure that no note starts and no control moves in between.
+  render(L: Float64Array, R: Float64Array, n: number, p: Patch, rate: number) {
+    for (let i = 0; i < n; i++) sumL[i] = sumR[i] = stringsL[i] = stringsR[i] = 0
     for (let j = this.voices.length - 1; j >= 0; j--) {
       const v = this.voices[j]
-      if (v.age >= v.gate && v.stage !== 3) {
-        v.release = v.level
-        v.stage = 3
-        v.progress = 0
-      }
-      if (v.stage === 0) {
-        v.level = v.progress
-        v.progress += 1 / this.attack
-        if (v.progress >= 1) {
-          v.progress = 0
-          v.stage = 1
-        }
-      } else if (v.stage === 1) {
-        v.level = this.sustain + (1 - this.sustain) * (1 - v.progress) ** 2
-        v.progress += 1 / this.decay
-        if (v.progress >= 1) {
-          v.progress = 0
-          v.stage = 2
-        }
-      } else if (v.stage === 2) {
-        v.level = this.sustain
-        v.progress = Math.min(1, v.progress + 2 / rate)
-      } else {
-        v.level = v.release * (1 - v.progress) ** 2
-        v.progress += v.fade ? 1 / (rate * 0.003) : 1 / this.release
-        if (v.progress >= 1 || v.level < 0.00001) {
-          this.voices.splice(j, 1)
-          continue
-        }
-      }
-      const amp = v.level * v.velocity * 0.23 * v.expression.gain,
+      const count = this.shape(v, n, rate)
+      if (count < n) this.voices.splice(j, 1)
+      const amp = v.velocity * 0.23 * v.expression.gain,
         panL = 1 - Math.max(0, v.expression.pan),
-        panR = 1 + Math.min(0, v.expression.pan),
-        seconds = v.age / rate
+        panR = 1 + Math.min(0, v.expression.pan)
       for (let o = 0; o < 2; o++) {
         const osc = p.oscs[o]
         if (!osc.on) continue
-        const gain = amp * this.levels[o],
-          z = this.positions[o],
+        const id = osc.wave,
+          first = o * 8,
+          copies = id === jpWave ? 7 : osc.voices,
+          position = this.positions[o],
           warp = this.warp[o]
-        const pitch =
-          osc.wave === 14 ? v.pitch * (1 + z * 4 * Math.exp(-seconds * (32 + warp * 95))) : v.pitch
-        if (osc.wave === jpWave) {
-          for (let u = 0; u < 7; u++) {
-            const idx = o * 8 + u
-            const step = this.increment[idx] * pitch
-            if (step < 0.5) {
-              const y = gain * (u === 3 ? 1 : z) * basicWave(sawWave, v.phases[idx], 0, 0, step)
-              l += y * (1 - this.pan[idx]) * panL
-              r += y * (1 + this.pan[idx]) * panR
-            }
-            v.phases[idx] += step
-          }
-          continue
+        for (let u = 0; u < copies; u++) {
+          const pan = this.pan[first + u]
+          // Position sets the level of the six saws around the central one.
+          const gain = amp * this.levels[o] * (id === jpWave && u !== 3 ? position : 1)
+          steps[u] = this.increment[first + u] * v.pitch
+          gainL[u] = gain * (1 - pan) * panL
+          gainR[u] = gain * (1 + pan) * panR
         }
-        if (osc.wave === pianoWave || osc.wave === celloWave) {
-          const source =
-            osc.wave === pianoWave
-              ? ((v.hammers ??= [])[o] ??= new Hammer(v.note + osc.tune))
-              : ((v.bows ??= [])[o] ??= new Bow(v.note + osc.tune))
-          for (let u = 0; u < osc.voices; u++) {
-            const idx = o * 8 + u
-            const phase = v.phases[idx] - u * unisonOffset - o * 0.29
-            const signal = gain * source.read(u, phase, v.velocity, z, warp)
-            l += signal * (1 - this.pan[idx]) * panL
-            r += signal * (1 + this.pan[idx]) * panR
-            v.phases[idx] += this.increment[idx] * pitch
-          }
-          continue
-        }
-        if (osc.wave === guitarWave) {
-          const picks = (v.picks ??= [])
-          const pick = (picks[o] ??= new Pick(v.note + osc.tune, v.stroke + o, v.velocity))
-          for (let u = 0; u < osc.voices; u++) {
-            const idx = o * 8 + u
-            const phase = v.phases[idx] - u * unisonOffset - o * 0.29
-            const signal = gain * pick.read(u, phase, seconds, z, warp)
-            guitarL += signal * (1 - this.pan[idx]) * panL
-            guitarR += signal * (1 + this.pan[idx]) * panR
-            v.phases[idx] += this.increment[idx] * pitch
-          }
-          continue
-        }
-        const table = osc.wave >= padWave ? this.tables[osc.wave - padWave] : undefined
-        const strike = strikeDecay(osc.wave, warp, seconds),
-          string = stringDecay(osc.wave, warp, seconds)
-        for (let u = 0; u < osc.voices; u++) {
-          const idx = o * 8 + u
-          const step = this.increment[idx] * pitch
-          let sample: number
-          if (osc.wave >= padWave) sample = wave(osc.wave, v.phases[idx], z, warp, table)
-          else if (osc.wave === noiseWave) {
-            const noise = (v.noise ??= [])
-            const source = (noise[idx] ??= new Noise(v.seed + v.stroke * 7919 + idx * 104729))
-            sample = source.read(z, warp)
-          } else if (osc.wave >= sineWave) {
-            sample = step < 0.5 ? basicWave(osc.wave, v.phases[idx], z, warp, step) : 0
-          } else sample = oscillator(osc.wave, v.phases[idx], z, warp, v, strike, string)
-          const signal = gain * sample
-          l += signal * (1 - this.pan[idx]) * panL
-          r += signal * (1 + this.pan[idx]) * panR
-          v.phases[idx] += step
-        }
+        if (id === jpWave) addSaws(count, v.phases, first, copies)
+        else if (id >= padWave) {
+          const table = this.tables[id - padWave]
+          if (table) addTable(count, v.phases, first, copies, table, padSize, position, warp)
+        } else if (isPlain(id)) {
+          // Silent without its bank, like wave(). Building one here would hold up the audio.
+          const bank = banks[id]
+          if (bank) addTable(count, v.phases, first, copies, bank, 1024, position, warp)
+        } else addFrames(count, v, o, osc, position, warp, rate)
       }
-      v.age++
+      v.age += count
     }
-    // Drain the cabinet after a release or source change, then idle it.
-    if (guitarL || guitarR) this.ampTail = rate * 0.12
-    if (this.ampTail > 0) {
+    for (let i = 0; i < n; i++) {
+      // Drain the cabinet after a release or source change, then idle it.
+      if (stringsL[i] || stringsR[i]) this.ampTail = rate * 0.12
+      if (this.ampTail <= 0) continue
       this.ampTail--
-      const amp = this.amps[0].run(guitarL)
+      const amp = this.amps[0].run(stringsL[i])
       this.ampTrace[this.ampHead] = amp
       this.ampHead = (this.ampHead + 1) % this.ampTrace.length
-      l += amp
-      r += this.amps[1].run(guitarR)
+      sumL[i] += amp
+      sumR[i] += this.amps[1].run(stringsR[i])
     }
-    if (p.filter.on) {
-      const a = this.left.run(l * this.drive, this.g, this.k, this.coefficient, p.filter.type)
-      const b = this.right.run(r * this.drive, this.g, this.k, this.coefficient, p.filter.type)
-      l = a / (1 + Math.abs(a))
-      r = b / (1 + Math.abs(b))
+    const { on, type } = p.filter
+    if (on) {
+      this.left.process(sumL, n, this.drive, this.g, this.k, this.coefficient, type)
+      this.right.process(sumR, n, this.drive, this.g, this.k, this.coefficient, type)
     }
-    this.outL = l * this.volL
-    this.outR = r * this.volR
+    for (let i = 0; i < n; i++) {
+      const l = sumL[i],
+        r = sumR[i]
+      L[i] = (on ? l / (1 + Math.abs(l)) : l) * this.volL
+      R[i] = (on ? r / (1 + Math.abs(r)) : r) * this.volR
+    }
   }
   visual() {
     return {

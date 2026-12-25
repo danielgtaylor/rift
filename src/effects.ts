@@ -18,21 +18,44 @@ class Room {
     this.taps.fill(0)
     for (const buffer of this.buffers) buffer.fill(0)
   }
-  process(l: number, r: number, size: number, damp: number) {
-    const b = this.buffers,
-      p = this.indices,
-      v = this.taps
-    for (let i = 0; i < 4; i++) v[i] += (b[i][p[i]] - v[i]) * (0.94 - 0.84 * damp)
-    const a = v[0] + v[1],
-      c = v[0] - v[1],
-      d = v[2] + v[3],
-      e = v[2] - v[3],
+  // Add the room to n frames in place.
+  process(L: Float64Array, R: Float64Array, n: number, size: number, damp: number, mix: number) {
+    const { indices, taps } = this,
+      [b0, b1, b2, b3] = this.buffers,
+      keep = 0.94 - 0.84 * damp,
       gain = 0.27 + 0.212 * size
-    b[0][p[0]] = l + (a + d) * gain
-    b[1][p[1]] = r + (c + e) * gain
-    b[2][p[2]] = -r + (a - d) * gain
-    b[3][p[3]] = l + (c - e) * gain
-    for (let i = 0; i < 4; i++) if (++p[i] === b[i].length) p[i] = 0
+    let [p0, p1, p2, p3] = indices,
+      [v0, v1, v2, v3] = taps
+    for (let i = 0; i < n; i++) {
+      const l = L[i],
+        r = R[i]
+      v0 += (b0[p0] - v0) * keep
+      v1 += (b1[p1] - v1) * keep
+      v2 += (b2[p2] - v2) * keep
+      v3 += (b3[p3] - v3) * keep
+      const a = v0 + v1,
+        c = v0 - v1,
+        d = v2 + v3,
+        e = v2 - v3
+      b0[p0] = l + (a + d) * gain
+      b1[p1] = r + (c + e) * gain
+      b2[p2] = -r + (a - d) * gain
+      b3[p3] = l + (c - e) * gain
+      if (++p0 === b0.length) p0 = 0
+      if (++p1 === b1.length) p1 = 0
+      if (++p2 === b2.length) p2 = 0
+      if (++p3 === b3.length) p3 = 0
+      L[i] = l + (v0 + v2) * 0.53 * mix
+      R[i] = r + (v1 + v3) * 0.53 * mix
+    }
+    indices[0] = p0
+    indices[1] = p1
+    indices[2] = p2
+    indices[3] = p3
+    taps[0] = v0
+    taps[1] = v1
+    taps[2] = v2
+    taps[3] = v3
   }
 }
 
@@ -58,8 +81,6 @@ export class Rack {
       fx.b = clamp(base.b + values[k + (sync ? 1 : 2)] * 0.5)
     }
   }
-  left = 0
-  right = 0
   growl = new Growl()
   rate: number
   frame = 0
@@ -96,12 +117,19 @@ export class Rack {
     this.delayAge = this.chorusAge = 0
     this.room?.reset()
     this.roomActive = false
-    this.lpf = this.rpf = this.left = this.right = 0
+    this.lpf = this.rpf = 0
   }
-  process(l: number, r: number, s: RackSettings, bpm: number, beat: number) {
-    const effects = this.effects
-    const frame = this.frame++,
-      rate = this.rate
+  // Run n frames through the chain in place, one effect after another.
+  process(
+    L: Float64Array,
+    R: Float64Array,
+    n: number,
+    s: RackSettings,
+    bpm: number,
+    beat: number,
+    beatStep: number,
+  ) {
+    const { effects } = this
     // Only read samples written since enabling the effect. No need to clear
     // five seconds of stereo delay memory on the audio thread at a toggle.
     if (s.bypass || !effects[1].on) this.chorusAge = 0
@@ -112,77 +140,115 @@ export class Rack {
     }
     if ((s.bypass || !effects[4].on) && this.glitch?.cut) this.glitch.reset()
     if (!s.bypass)
-      for (let i = 0; i < 5; i++) {
-        const id = s.fxOrder[i],
-          fx = effects[id]
+      for (const id of s.fxOrder) {
+        const fx = effects[id]
         if (!fx.on) continue
-        const { mix, a, b } = fx
-        if (id === 0) {
-          if (s.driveMode === 'Growl') {
-            if (!(frame & 15)) this.growl.tune(b, rate)
-            this.growl.process(l, r, a)
-            l += (this.growl.left - l) * mix
-            r += (this.growl.right - r) * mix
-            continue
-          }
-          const gain = 1 + 18 * a,
-            folded = s.driveMode === 'Fold'
-          this.lpf += ((folded ? 0.56 * fold(l, a) : saturate(l * gain)) - this.lpf) * (0.08 + 0.92 * b)
-          this.rpf += ((folded ? 0.56 * fold(r, a) : saturate(r * gain)) - this.rpf) * (0.08 + 0.92 * b)
-          l += (this.lpf - l) * mix
-          r += (this.rpf - r) * mix
-        } else if (id === 1) {
-          const line = this.chorus,
-            n = line.length,
-            head = frame % n
-          if (s.chorusMode && s.chorusMode !== 'Classic') {
-            // A short, dark delay with opposed triangle sweeps. Mode II
-            // sweeps faster and less deeply than mode I.
-            const fast = s.chorusMode === 'Juno II'
-            this.chorusPhase = (this.chorusPhase + ((fast ? 1.05 : 0.43) * (0.5 + a * 2)) / rate) % 1
-            const wobble = (4 * Math.abs(this.chorusPhase - 0.5) - 1) * b * (fast ? 0.002 : 0.0035)
-            const prev = this.chorusAge ? line[(head || n) - 1] : 0
-            line[head] = prev + ((l + r) * 0.5 - prev) * 0.54
-            if (this.chorusAge++ > rate * 0.011) {
-              l += mix * tapDelay(line, head, rate * (0.007 + wobble))
-              r += mix * tapDelay(line, head, rate * (0.007 - wobble))
-            }
-            continue
-          }
-          this.chorusPhase += (0.15 + 3 * a) / rate
-          const wobble = Math.sin(tau * this.chorusPhase) * b * 0.008
-          line[head] = (l + r) * 0.5
-          const dl = Math.round(rate * (0.016 + wobble))
-          const dr = Math.round(rate * (0.019 - wobble))
-          if (this.chorusAge >= dl) l += mix * line[(head + n - dl) % n]
-          if (this.chorusAge >= dr) r += mix * line[(head + n - dr) % n]
-          this.chorusAge++
-        } else if (id === 2) {
-          const n = this.delayL.length,
-            head = frame % n
-          const length = Math.round((60 / bpm) * rate * (a === 3 ? 0.75 : 2 ** (2 - a)))
-          const tap = (head + n - length) % n
-          const ready = this.delayAge++ >= length
-          const x = ready ? this.delayL[tap] : 0,
-            y = ready ? this.delayR[tap] : 0
-          this.delayL[head] = l + y * b * 0.88
-          this.delayR[head] = r + x * b * 0.88
-          l += x * mix
-          r += y * mix
-        } else if (id === 3) {
+        if (id === 0) this.distort(L, R, n, fx, s.driveMode)
+        else if (id === 1) {
+          if (s.chorusMode && s.chorusMode !== 'Classic') this.juno(L, R, n, fx, s.chorusMode === 'Juno II')
+          else this.classicChorus(L, R, n, fx)
+        } else if (id === 2) this.delay(L, R, n, fx, bpm)
+        else if (id === 3) {
           this.roomActive = true
-          this.room!.process(l, r, a, b)
-          const v = this.room!.taps
-          l += (v[0] + v[2]) * 0.53 * mix
-          r += (v[1] + v[3]) * 0.53 * mix
+          this.room!.process(L, R, n, fx.a, fx.b, fx.mix)
         } else {
-          this.glitch!.process(l, r, beat, bpm, fx, s.glitchMode ?? 'Remix', s.gateSteps)
-          l = this.glitch!.left
-          r = this.glitch!.right
+          const glitch = this.glitch!
+          for (let i = 0, at = beat; i < n; i++, at += beatStep) {
+            glitch.process(L[i], R[i], at, bpm, fx, s.glitchMode ?? 'Remix', s.gateSteps)
+            L[i] = glitch.left
+            R[i] = glitch.right
+          }
         }
       }
-    this.left = l
-    this.right = r
+    this.frame += n
+  }
+  private distort(
+    L: Float64Array,
+    R: Float64Array,
+    n: number,
+    { mix, a, b }: Effect,
+    mode: RackSettings['driveMode'],
+  ) {
+    if (mode === 'Growl') {
+      const { growl } = this
+      growl.tune(b, this.rate)
+      for (let i = 0; i < n; i++) {
+        growl.process(L[i], R[i], a)
+        L[i] += (growl.left - L[i]) * mix
+        R[i] += (growl.right - R[i]) * mix
+      }
+      return
+    }
+    const gain = 1 + 18 * a,
+      tone = 0.08 + 0.92 * b,
+      folded = mode === 'Fold'
+    let { lpf, rpf } = this
+    for (let i = 0; i < n; i++) {
+      const l = L[i],
+        r = R[i]
+      lpf += ((folded ? 0.56 * fold(l, a) : saturate(l * gain)) - lpf) * tone
+      rpf += ((folded ? 0.56 * fold(r, a) : saturate(r * gain)) - rpf) * tone
+      L[i] = l + (lpf - l) * mix
+      R[i] = r + (rpf - r) * mix
+    }
+    this.lpf = lpf
+    this.rpf = rpf
+  }
+  // A short, dark delay with opposed triangle sweeps. Mode II sweeps faster
+  // and less deeply than mode I.
+  private juno(L: Float64Array, R: Float64Array, n: number, { mix, a, b }: Effect, fast: boolean) {
+    const { rate, chorus: line } = this,
+      size = line.length,
+      phaseStep = ((fast ? 1.05 : 0.43) * (0.5 + a * 2)) / rate,
+      depth = b * (fast ? 0.002 : 0.0035)
+    let head = this.frame % size
+    for (let i = 0; i < n; i++) {
+      this.chorusPhase = (this.chorusPhase + phaseStep) % 1
+      const wobble = (4 * Math.abs(this.chorusPhase - 0.5) - 1) * depth
+      const prev = this.chorusAge ? line[(head || size) - 1] : 0
+      line[head] = prev + ((L[i] + R[i]) * 0.5 - prev) * 0.54
+      if (this.chorusAge++ > rate * 0.011) {
+        L[i] += mix * tapDelay(line, head, rate * (0.007 + wobble))
+        R[i] += mix * tapDelay(line, head, rate * (0.007 - wobble))
+      }
+      if (++head === size) head = 0
+    }
+  }
+  private classicChorus(L: Float64Array, R: Float64Array, n: number, { mix, a, b }: Effect) {
+    const { rate, chorus: line } = this,
+      size = line.length,
+      phaseStep = (0.15 + 3 * a) / rate
+    let head = this.frame % size
+    for (let i = 0; i < n; i++) {
+      this.chorusPhase += phaseStep
+      const wobble = Math.sin(tau * this.chorusPhase) * b * 0.008
+      line[head] = (L[i] + R[i]) * 0.5
+      const dl = Math.round(rate * (0.016 + wobble)),
+        dr = Math.round(rate * (0.019 - wobble))
+      if (this.chorusAge >= dl) L[i] += mix * line[head < dl ? head - dl + size : head - dl]
+      if (this.chorusAge >= dr) R[i] += mix * line[head < dr ? head - dr + size : head - dr]
+      this.chorusAge++
+      if (++head === size) head = 0
+    }
+  }
+  private delay(L: Float64Array, R: Float64Array, n: number, { mix, a, b }: Effect, bpm: number) {
+    const { delayL, delayR } = this,
+      size = delayL.length,
+      length = Math.round((60 / bpm) * this.rate * (a === 3 ? 0.75 : 2 ** (2 - a))),
+      feedback = b * 0.88
+    let head = this.frame % size,
+      tap = (head + size - length) % size
+    for (let i = 0; i < n; i++) {
+      const ready = this.delayAge++ >= length
+      const x = ready ? delayL[tap] : 0,
+        y = ready ? delayR[tap] : 0
+      delayL[head] = L[i] + y * feedback
+      delayR[head] = R[i] + x * feedback
+      L[i] += x * mix
+      R[i] += y * mix
+      if (++head === size) head = 0
+      if (++tap === size) tap = 0
+    }
   }
 }
 
@@ -205,21 +271,30 @@ export class Output {
     this.punch.reset()
     this.dcL = this.dcR = this.fromL = this.fromR = 0
   }
-  process(l: number, r: number, bpm: number) {
-    if (this.punch.index !== this.prior) {
+  // Finish n frames in place. An effect is only ever switched between chunks.
+  process(L: Float64Array, R: Float64Array, n: number, bpm: number) {
+    const { punch } = this
+    if (punch.index !== this.prior) {
       this.fromL = this.left
       this.fromR = this.right
       this.transition = 0
-      this.prior = this.punch.index
+      this.prior = punch.index
     }
-    this.punch.process(l, r, bpm)
-    l = this.punch.left
-    r = this.punch.right
-    // Remove DC from asymmetric tables, then de-click the punch FX switches.
-    this.dcL += (l - this.dcL) * 0.0014
-    this.dcR += (r - this.dcR) * 0.0014
-    this.transition = Math.min(1, this.transition + 0.008)
-    this.left = this.fromL + (l - this.dcL - this.fromL) * this.transition
-    this.right = this.fromR + (r - this.dcR - this.fromR) * this.transition
+    const { fromL, fromR } = this
+    let { dcL, dcR, transition } = this
+    for (let i = 0; i < n; i++) {
+      punch.process(L[i], R[i], bpm)
+      // Remove DC from asymmetric tables, then de-click the punch FX switches.
+      dcL += (punch.left - dcL) * 0.0014
+      dcR += (punch.right - dcR) * 0.0014
+      transition = Math.min(1, transition + 0.008)
+      L[i] = fromL + (punch.left - dcL - fromL) * transition
+      R[i] = fromR + (punch.right - dcR - fromR) * transition
+    }
+    this.dcL = dcL
+    this.dcR = dcR
+    this.transition = transition
+    this.left = L[n - 1]
+    this.right = R[n - 1]
   }
 }

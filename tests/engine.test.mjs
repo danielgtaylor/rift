@@ -245,7 +245,12 @@ test('bringing delay back after bypass does not echo the previous phrase', () =>
   Object.assign(settings.fx[2], { on: true, a: 2, b: 0, mix: 1 })
   const rack = new Rack(8000)
   rack.prepare(settings)
-  const process = (input) => rack.process(input, input, settings, 120, 0)
+  const left = new Float64Array(1),
+    right = new Float64Array(1)
+  const process = (input) => {
+    left[0] = right[0] = input
+    rack.process(left, right, 1, settings, 120, 0, 0)
+  }
   for (let i = 0; i < 800; i++) process(Math.sin(i * 0.27))
   // Re-enable one delay period after wrapping back onto the old phrase.
   settings.bypass = true
@@ -253,7 +258,7 @@ test('bringing delay back after bypass does not echo the previous phrase', () =>
   settings.bypass = false
   for (let i = 0; i < 4800; i++) {
     process(0)
-    assert.ok(Math.abs(rack.left) < 1e-6)
+    assert.ok(Math.abs(left[0]) < 1e-6)
   }
 })
 

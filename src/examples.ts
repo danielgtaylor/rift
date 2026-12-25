@@ -41,16 +41,17 @@ export function exampleAudio(topic: SoundTopic, side: Side, volume: number) {
   const offset = delay ? 0 : Math.round(rate * 0.15)
   const data = new Float32Array(frames + (delay && side ? rate * 0.72 : 0))
   const attack = rate * (topic === 'Attack' && side ? 0.6 : 0.005)
-  const filter = new Filter()
+  const sound = Float64Array.from({ length: frames }, (_, i) => sample[i + offset] / 32768)
   const cutoff = topic === 'Cutoff' ? (side ? 5000 : 350) : 1040
   const g = Math.tan((Math.PI * cutoff) / rate)
   const k = 2 - 1.74 * (topic === 'Resonance' && side ? 0.95 : 0)
   const coefficient = 1 / (1 + g * (g + k))
+  if (topic === 'Cutoff' || topic === 'Resonance')
+    new Filter().process(sound, frames, 1, g, k, coefficient, 0)
   let peak = 0
   let energy = 0
   for (let i = 0; i < frames; i++) {
-    const input = sample[i + offset] / 32768
-    const x = topic === 'Cutoff' || topic === 'Resonance' ? filter.run(input, g, k, coefficient, 0) : input
+    const x = sound[i]
     // Level-match the unchanged body, then apply the envelope. A longer
     // attack should never make the sustained sound louder.
     energy += x * x

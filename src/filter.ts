@@ -4,45 +4,64 @@ export class Filter {
   i2 = 0
   i3 = 0
   i4 = 0
+  // Filter n frames in place. The settings hold still for all of them.
+  process(x: Float64Array, n: number, drive: number, g: number, k: number, a: number, type: number) {
+    if (type >= 6) return this.ladder(x, n, drive, g, k, type === 6)
+    const warm = type === 5,
+      steep = type === 1 || warm,
+      second = warm ? 1 / (1 + g * (g + 1.25)) : a
+    let { i1, i2, i3, i4 } = this
+    for (let i = 0; i < n; i++) {
+      const input = warm ? Math.tanh(x[i] * drive * 1.25) : x[i] * drive
+      const band = a * (i1 + g * (input - i2)),
+        low = i2 + g * band
+      i1 = 2 * band - i1
+      i2 = 2 * low - i2
+      if (steep) {
+        const b = second * (i3 + g * (low - i4)),
+          y = i4 + g * b
+        i3 = 2 * b - i3
+        i4 = 2 * y - i4
+        x[i] = y
+      } else if (type === 2) x[i] = input - k * band - low
+      else if (type === 3) x[i] = band
+      else if (type === 4) x[i] = input - k * band
+      else x[i] = low
+    }
+    this.i1 = i1
+    this.i2 = i2
+    this.i3 = i3
+    this.i4 = i4
+  }
   // Three or four trapezoidal one-poles. Solve the linear feedback path
   // at the current sample, then soften the input to the first pole.
-  ladder(x: number, g: number, feedback: number, acid: boolean) {
+  private ladder(x: Float64Array, n: number, drive: number, g: number, feedback: number, acid: boolean) {
     const a = g / (1 + g)
     const b = 1 - a
-    let state = (this.i1 * a + this.i2) * a + this.i3
-    if (!acid) state = state * a + this.i4
     const loop = a * a * a * (acid ? 1 : a)
-    const input = (x - feedback * state * b) / (1 + feedback * loop)
-    let out = Math.tanh(input) * a + this.i1 * b
-    this.i1 = 2 * out - this.i1
-    out = a * out + this.i2 * b
-    this.i2 = 2 * out - this.i2
-    const band = out
-    out = a * out + this.i3 * b
-    this.i3 = 2 * out - this.i3
-    if (acid) return (out + 0.82 * (band - out)) * (1 + feedback * 0.54)
-    out = a * out + this.i4 * b
-    this.i4 = 2 * out - this.i4
-    return out * (1 + feedback * 0.37)
-  }
-  run(x: number, g: number, k: number, a: number, type: number) {
-    if (type >= 6) return this.ladder(x, g, k, type === 6)
-    if (type === 5) x = Math.tanh(x * 1.25)
-    const band = a * (this.i1 + g * (x - this.i2)),
-      low = this.i2 + g * band
-    this.i1 = 2 * band - this.i1
-    this.i2 = 2 * low - this.i2
-    if (type === 1 || type === 5) {
-      const second = type === 5 ? 1 / (1 + g * (g + 1.25)) : a
-      const b = second * (this.i3 + g * (low - this.i4)),
-        y = this.i4 + g * b
-      this.i3 = 2 * b - this.i3
-      this.i4 = 2 * y - this.i4
-      return y
+    const gain = 1 + feedback * (acid ? 0.54 : 0.37)
+    let { i1, i2, i3, i4 } = this
+    for (let i = 0; i < n; i++) {
+      let state = (i1 * a + i2) * a + i3
+      if (!acid) state = state * a + i4
+      const input = (x[i] * drive - feedback * state * b) / (1 + feedback * loop)
+      let out = Math.tanh(input) * a + i1 * b
+      i1 = 2 * out - i1
+      out = a * out + i2 * b
+      i2 = 2 * out - i2
+      const band = out
+      out = a * out + i3 * b
+      i3 = 2 * out - i3
+      if (acid) out += 0.82 * (band - out)
+      else {
+        out = a * out + i4 * b
+        i4 = 2 * out - i4
+      }
+      x[i] = out * gain
     }
-    if (type === 2) return x - k * band - low
-    if (type === 3) return band
-    if (type === 4) return x - k * band
-    return low
+    this.i1 = i1
+    this.i2 = i2
+    this.i3 = i3
+    this.i4 = i4
   }
 }

@@ -18,7 +18,7 @@ import {
 import { makeSample, tau, waveBank } from './sound.ts'
 import { Output, Rack } from './effects.ts'
 import { Synth } from './synth.ts'
-import { Modulation, Expression } from './modulation.ts'
+import { Modulation, Expression, chunkFrames } from './modulation.ts'
 import { PunchPlayback } from './automation.ts'
 import { padTables } from './wavetable.ts'
 
@@ -46,6 +46,10 @@ interface Hit {
   cut: number
   key?: { note: number; id: string; gate: number; bend: number; bendStart: number; tilt?: number }
 }
+// Stop a chunk of n frames early for something due within it. It is never
+// empty, and an invalid clock never stops one.
+const before = (due: number, n: number) => (due < n ? Math.max(1, Math.ceil(due)) : n)
+
 export class Engine {
   rate: number
   song: Song
@@ -56,8 +60,11 @@ export class Engine {
   readonly mods: Modulation[]
   readonly racks: (Rack | undefined)[] = []
   private active: number[] = []
-  private busL = new Float64Array(trackCount)
-  private busR = new Float64Array(trackCount)
+  // The chunk being rendered: every track, then all of them together.
+  private busL = Array.from({ length: trackCount }, () => new Float64Array(chunkFrames))
+  private busR = Array.from({ length: trackCount }, () => new Float64Array(chunkFrames))
+  private mixL = new Float64Array(chunkFrames)
+  private mixR = new Float64Array(chunkFrames)
   hits: Hit[] = []
   private runs: Run[] = []
   private liveKeys = new Map<string, Key & { track: number }>()
@@ -393,7 +400,7 @@ export class Engine {
       // Play the first hit immediately. Place subsequent pulses relative to
       // the same snapped step as Notes + FX, including a pickup before A1.
       const early = column === (this.step + 1) % 16
-      const offset = this.remaining + 1 - (early ? 0 : this.duration)
+      const offset = this.remaining - (early ? 0 : this.duration)
       clock.next += clamp(offset, -clock.next * 0.8, this.duration)
       if (hit) hit.duration = clock.next * arp.gate
     }
@@ -572,11 +579,13 @@ export class Engine {
   }
   control() {
     const s = this.song
+    // Read gestures at the end of this frame rather than its start. Either would
+    // do, but saved ones then keep the control updates they have always moved on.
     if (this.playing && (s.punches || this.punches.current))
       this.punches.play(
         s.punches?.[this.pattern],
         this.pattern,
-        this.step + 1 - this.remaining / this.duration,
+        this.step + 1 - (this.remaining - 1) / this.duration,
       )
     this.tiltNow += (this.tilt - this.tiltNow) * 0.045
     // Shared destinations follow the whole chord even between arp strikes.
@@ -586,7 +595,7 @@ export class Engine {
       for (const key of run.keys) m.chordTarget = Math.max(m.chordTarget, key.pressure)
       if (this.playing && run.curves)
         for (const curve of run.curves)
-          if (curve) m.chordTarget = Math.max(m.chordTarget, curve.read(run.age - 1, run.end))
+          if (curve) m.chordTarget = Math.max(m.chordTarget, curve.read(run.age, run.end))
     }
     for (let t = 0; t < synthCount; t++)
       this.synths[t].control(s.parts[t], s.tracks[t], this.beat, this.rate, this.bend, this.mod, this.tiltNow)
@@ -606,136 +615,158 @@ export class Engine {
     }
     for (const t of this.active) this.racks[t]!.control(s.tracks[t].rack, this.mods[t].values)
   }
-  render(left: Float32Array, right: Float32Array, stems?: Float32Array[], capture?: Float32Array) {
+  // Start and stop whatever is due on this frame.
+  private cue(frame: number) {
     const s = this.song,
-      rate = this.rate,
-      beatInc = s.bpm / (60 * rate)
-    // Only the export worker requests interleaved, post-insert stereo tracks.
-    if (stems) for (const stem of stems) stem.fill(0)
-    let captured = 0
-    for (let i = 0; i < left.length; i++) {
-      const count = this.leadIn
-      if (count) {
-        if (count.frames <= 0) {
-          this.onCount?.(count.id, count.beats)
-          if (!count.beats) {
-            this.cancelCount()
-            if (count.transport) this.start(!count.fromStart && s.chain && this.step >= 0 ? this.bar : 0)
-          } else {
-            this.click = 0.32
-            this.clickHz = count.beats === 4 ? 1660 : 1140
-            count.beats--
-            count.frames += (60 * rate) / s.bpm
-          }
-        }
-        count.frames--
+      count = this.leadIn
+    if (count && count.frames <= 0) {
+      this.onCount?.(count.id, count.beats)
+      if (!count.beats) {
+        this.cancelCount()
+        if (count.transport) this.start(!count.fromStart && s.chain && this.step >= 0 ? this.bar : 0)
+      } else {
+        this.click = 0.32
+        this.clickHz = count.beats === 4 ? 1660 : 1140
+        count.beats--
+        count.frames += (60 * this.rate) / s.bpm
       }
-      if (this.playing) {
-        if (this.remaining <= 0) this.advance(i)
-        if (this.tick < 12 && this.remaining <= this.duration * (1 - this.tick / 12)) this.trigger()
-        this.remaining--
+    }
+    if (this.playing) {
+      if (this.remaining <= 0) this.advance(frame)
+      if (this.tick < 12 && this.remaining <= this.duration * (1 - this.tick / 12)) this.trigger()
+    }
+    for (let j = this.runs.length - 1; j >= 0; j--) {
+      const run = this.runs[j]
+      if (run.cell && !this.playing) continue
+      if (run.age >= run.end) this.drop(run)
+      else if (run.age >= run.clock.next) this.pulse(run)
+    }
+  }
+  // Up to n frames, as far as nothing is due. Every clock that cue() acts on
+  // belongs here as well, or its notes would wait for the end of a chunk.
+  private quiet(n: number) {
+    if (this.leadIn) n = before(this.leadIn.frames, n)
+    if (this.playing) {
+      n = before(this.remaining, n)
+      if (this.tick < 12) n = before(this.remaining - this.duration * (1 - this.tick / 12), n)
+    }
+    for (const run of this.runs)
+      if (this.playing || !run.cell) n = before(Math.min(run.end, run.clock.next) - run.age, n)
+    return n
+  }
+  // Move those clocks past the n frames just rendered.
+  private pass(n: number) {
+    if (this.leadIn) this.leadIn.frames -= n
+    if (this.playing) this.remaining -= n
+    for (const run of this.runs) if (this.playing || !run.cell) run.age += n
+  }
+  // Add n frames of a sample to its track. Returns false once it has ended.
+  private playHit(h: Hit, n: number) {
+    const { rate } = this,
+      t = this.song.tracks[h.track],
+      { data, key, expression } = h,
+      L = this.busL[h.track],
+      R = this.busR[h.track]
+    const start = t.trim * data.length,
+      end = t.end * data.length
+    // A short fade on key-up avoids cutting the waveform at a nonzero sample.
+    const gate = key ? Math.min(key.gate, h.cut) : h.cut
+    const pan = clamp(t.pan + expression.pan, -1, 1),
+      volume = t.volume * h.velocity * expression.gain,
+      gainL = volume * (1 - Math.max(0, pan)),
+      gainR = volume * (1 + Math.min(0, pan))
+    let pitch = t.tune + expression.pitch
+    if (key) {
+      if (key.gate === Infinity || key.id.startsWith('arp:')) key.tilt = this.tiltNow
+      pitch += key.note - sampleRoot + this.bend * 2 + (key.tilt ?? 0)
+    }
+    const direction = t.reverse ? -1 : 1
+    let step = direction * 2 ** (pitch / 12)
+    let { age, position: at } = h
+    for (let i = 0; i < n; i++) {
+      const release = gate > age ? 1 : 1 + (gate - age) / (rate * 0.008)
+      if (at < start || at >= end || release <= 0) return false
+      const a = Math.floor(at),
+        next = a + 1 < data.length ? data[a + 1] : 0
+      const y =
+        (data[a] + (next - data[a]) * (at - a)) *
+        Math.min(release, age / 18, (end - at) / 75, (at - start) / 75)
+      L[i] += y * gainL
+      R[i] += y * gainR
+      if (key?.bend) {
+        const x = clamp((expression.fraction(age, key.gate) - key.bendStart) / (1 - key.bendStart))
+        step = direction * 2 ** ((pitch + key.bend * x * x * (3 - 2 * x)) / 12)
       }
-      for (let j = this.runs.length - 1; j >= 0; j--) {
-        const run = this.runs[j]
-        if (run.cell && !this.playing) continue
-        if (run.age >= run.end) this.drop(run)
-        else {
-          if (run.age >= run.clock.next) this.pulse(run)
-          run.age++
-        }
-      }
-      if ((i & 15) === 0) this.control()
-      let l = 0,
-        r = 0
-      for (const t of this.active) this.busL[t] = this.busR[t] = 0
-      for (let t = 0; t < synthCount; t++) {
-        const synth = this.synths[t]
-        synth.render(s.parts[t], rate)
-        if (this.racks[t]) {
-          this.busL[t] = synth.outL
-          this.busR[t] = synth.outR
-        } else {
-          l += synth.outL
-          r += synth.outR
-          if (stems) {
-            stems[t][2 * i] = synth.outL
-            stems[t][2 * i + 1] = synth.outR
-          }
-        }
-      }
-      for (let j = this.hits.length - 1; j >= 0; j--) {
-        const h = this.hits[j],
-          t = s.tracks[h.track],
-          data = h.data,
-          at = h.position
-        const start = t.trim * data.length,
-          end = t.end * data.length,
-          key = h.key
-        // A short fade on key-up avoids cutting the waveform at a nonzero sample.
-        const gate = key ? Math.min(key.gate, h.cut) : h.cut
-        const release = gate > h.age ? 1 : 1 + (gate - h.age) / (rate * 0.008)
-        if (at < start || at >= end || release <= 0) {
-          this.hits.splice(j, 1)
-          continue
-        }
-        const a = Math.floor(at),
-          raw = data[a] + ((data[a + 1] ?? 0) - data[a]) * (at - a)
-        const y =
-          raw * t.volume * h.velocity * Math.min(release, h.age / 18, (end - at) / 75, (at - start) / 75)
-        const pan = clamp(t.pan + h.expression.pan, -1, 1)
-        const hl = y * h.expression.gain * (1 - Math.max(0, pan))
-        const hr = y * h.expression.gain * (1 + Math.min(0, pan))
-        if (this.racks[h.track]) {
-          this.busL[h.track] += hl
-          this.busR[h.track] += hr
-        } else {
-          l += hl
-          r += hr
-          if (stems) {
-            stems[h.track][2 * i] += hl
-            stems[h.track][2 * i + 1] += hr
-          }
-        }
-        let pitch = t.tune + h.expression.pitch
-        if (key) {
-          if (key.gate === Infinity || key.id.startsWith('arp:')) key.tilt = this.tiltNow
-          pitch += key.note - sampleRoot + this.bend * 2 + (key.tilt ?? 0)
-          if (key.bend) {
-            const x = clamp((h.expression.fraction(h.age, key.gate) - key.bendStart) / (1 - key.bendStart))
-            pitch += key.bend * x * x * (3 - 2 * x)
-          }
-        }
-        h.age++
-        h.position += (t.reverse ? -1 : 1) * 2 ** (pitch / 12)
-      }
+      age++
+      at += step
+    }
+    h.age = age
+    h.position = at
+    return true
+  }
+  // Render every track for n frames, add them up and write any stems from `frame` on.
+  private mix(n: number, stems: Float32Array[] | undefined, frame: number) {
+    const s = this.song,
+      { mixL, mixR } = this
+    for (let t = 0; t < trackCount; t++) {
+      if (t < synthCount) this.synths[t].render(this.busL[t], this.busR[t], n, s.parts[t], this.rate)
+      else for (let i = 0; i < n; i++) this.busL[t][i] = this.busR[t][i] = 0
+    }
+    for (let j = this.hits.length - 1; j >= 0; j--)
+      if (!this.playHit(this.hits[j], n)) this.hits.splice(j, 1)
+    for (let i = 0; i < n; i++) mixL[i] = mixR[i] = 0
+    for (let t = 0; t < trackCount; t++) {
+      const L = this.busL[t],
+        R = this.busR[t]
       // Sum all voices of a track before its inserts. Empty buses still
       // drain delay and reverb tails between hits.
-      for (const t of this.active) {
-        const chain = this.racks[t]!
-        chain.process(this.busL[t], this.busR[t], s.tracks[t].rack, s.bpm, this.beat)
-        l += chain.left
-        r += chain.right
-        if (stems) {
-          stems[t][2 * i] = chain.left
-          stems[t][2 * i + 1] = chain.right
-        }
+      this.racks[t]?.process(L, R, n, s.tracks[t].rack, s.bpm, this.beat, s.bpm / (60 * this.rate))
+      for (let i = 0; i < n; i++) {
+        mixL[i] += L[i]
+        mixR[i] += R[i]
       }
-      this.output.process(l, r, s.bpm)
+      if (!stems) continue
+      for (let i = 0; i < n; i++) {
+        stems[t][2 * (frame + i)] = L[i]
+        stems[t][2 * (frame + i) + 1] = R[i]
+      }
+    }
+  }
+  // Sound is worked out in chunks. One ends wherever something is due or the
+  // controls move, so each note still starts and stops on its exact frame.
+  // Only the export worker requests interleaved, post-insert stereo tracks.
+  render(left: Float32Array, right: Float32Array, stems?: Float32Array[], capture?: Float32Array) {
+    const s = this.song,
+      { mixL, mixR } = this,
+      beatStep = s.bpm / (60 * this.rate)
+    let captured = 0
+    for (let frame = 0; frame < left.length; ) {
+      this.cue(frame)
+      const since = frame % chunkFrames // frames since the last control update
+      if (!since) this.control()
+      const n = this.quiet(Math.min(chunkFrames - since, left.length - frame))
+      this.mix(n, stems, frame)
+      this.output.process(mixL, mixR, n, s.bpm)
       // Capture the post-Punch bus at the normal export level. The click
       // and speaker volume belong only to the monitor path.
-      if (capture && !this.leadIn) {
-        capture[captured++] = Math.tanh(defaultVolume * 1.42 * this.output.left)
-        capture[captured++] = Math.tanh(defaultVolume * 1.42 * this.output.right)
+      if (capture && !this.leadIn)
+        for (let i = 0; i < n; i++) {
+          capture[captured++] = Math.tanh(defaultVolume * 1.42 * mixL[i])
+          capture[captured++] = Math.tanh(defaultVolume * 1.42 * mixR[i])
+        }
+      for (let i = 0; i < n; i++) {
+        let click = 0
+        if (this.click > 0.0001) {
+          click = this.click * Math.sin((tau * this.clickHz * this.beat * 60) / s.bpm)
+          this.click *= 0.993
+        }
+        this.gain += (s.volume * 1.42 - this.gain) * 0.002
+        left[frame + i] = Math.tanh(this.gain * (mixL[i] + click))
+        right[frame + i] = Math.tanh(this.gain * (mixR[i] + click))
+        this.beat += beatStep
       }
-      let click = 0
-      if (this.click > 0.0001) {
-        click = this.click * Math.sin((tau * this.clickHz * this.beat) / (beatInc * rate))
-        this.click *= 0.993
-      }
-      this.gain += (s.volume * 1.42 - this.gain) * 0.002
-      left[i] = Math.tanh(this.gain * (this.output.left + click))
-      right[i] = Math.tanh(this.gain * (this.output.right + click))
-      this.beat += beatInc
+      this.pass(n)
+      frame += n
     }
     // Invalid numbers persist in the DC filter, so one check per block finds
     // them. Send silence for the whole block, keeping a recording's length.

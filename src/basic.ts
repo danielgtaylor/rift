@@ -15,7 +15,7 @@ export const holdSamples = (hold: number) => 1 + Math.round(63 * hold * hold)
 
 // Smooth each discontinuity over two samples (polyBLEP). A zero step gives
 // the ideal shape for the editor. Audio uses the actual detuned phase step.
-function edge(x: number, step: number) {
+export function edge(x: number, step: number) {
   if (x < step) return -((1 - x / step) ** 2)
   if (x > 1 - step) return (1 + (x - 1) / step) ** 2
   return 0

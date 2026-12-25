@@ -45,9 +45,11 @@ test('Noise goes from white to pink without using the synth filter or looping a 
     const s = new Synth(48000)
     s.note(69, 1, 'key', Infinity, 0, 0, 48000)
     s.control(p, song.tracks[0], 0, 48000, 0, 0)
+    const left = new Float64Array(1),
+      right = new Float64Array(1)
     return Float32Array.from({ length: 65536 }, () => {
-      s.render(p, 48000)
-      return s.outL
+      s.render(left, right, 1, p, 48000)
+      return left[0]
     })
   }
   // Compare two frequency bands four octaves apart using differences of
