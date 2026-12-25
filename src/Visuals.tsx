@@ -25,10 +25,16 @@ import { padTable, padWave } from './wavetable.ts'
 import { state as s, currentPart, mark, gesture, changed, edit, notify } from './store.ts'
 import { drag, MenuSelect, Slider } from './controls.tsx'
 
-function useCanvas(draw: (c: CanvasRenderingContext2D, w: number, h: number, time: number) => void) {
+// Graphs rest when nothing is sounding. One that can still move says so itself.
+function useCanvas(
+  draw: (c: CanvasRenderingContext2D, w: number, h: number, time: number) => void,
+  moving?: () => boolean,
+) {
   const ref = useRef<HTMLCanvasElement>(null),
-    fn = useRef(draw)
+    fn = useRef(draw),
+    motion = useRef(moving)
   fn.current = draw
+  motion.current = moving
   useEffect(() => {
     const canvas = ref.current!,
       c = canvas.getContext('2d')!
@@ -50,7 +56,7 @@ function useCanvas(draw: (c: CanvasRenderingContext2D, w: number, h: number, tim
         !s.playing &&
         !s.keys.size &&
         energy < 0.0001 &&
-        s.modTab < 2 &&
+        !motion.current?.() &&
         !audio.visual.parts[s.part]?.voices.length &&
         !s.hit &&
         !audio.visual.heads.length
@@ -450,6 +456,10 @@ export function ModGraph() {
     color = lfoColors[index]
   const xcut = Math.log(f.cutoff / 30) / Math.log(600)
   const spectrum = useRef(new Uint8Array(1024))
+  // LFOs keep running while stopped. Redraw their marker only when it moves.
+  const drawnCycle = useRef(0)
+  const lfoMoved = () =>
+    tab >= 2 && (audio.visual.parts[s.part]?.cycles[index] ?? 0) !== drawnCycle.current
   const ref = useCanvas((c, w, h) => {
     const top = 37,
       bottom = h - 22,
@@ -527,6 +537,7 @@ export function ModGraph() {
       )
     } else {
       const cycle = live?.cycles[index] ?? 0
+      drawnCycle.current = cycle
       const origin = Math.floor(cycle)
       if (l.shape === 5) {
         const step = w / l.steps.length
@@ -599,7 +610,7 @@ export function ModGraph() {
       c.stroke()
     }
     c.shadowBlur = 0
-  })
+  }, lfoMoved)
   const start = (ev: PE) => {
     const rect = ev.currentTarget.getBoundingClientRect()
     if (tab === 1) {

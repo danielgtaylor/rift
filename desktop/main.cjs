@@ -2,6 +2,7 @@ const { app, BrowserWindow, Menu, session, systemPreferences, dialog, ipcMain, s
 const { buildID, macIdentity } = require('./identity.cjs')
 const path = require('node:path')
 const { saveFile } = require('./save.cjs')
+const { Recovery } = require('./recovery.cjs')
 const { pathToFileURL } = require('node:url')
 const entry = path.join(__dirname, '../dist/index.html')
 const packagedMac = process.platform === 'darwin' && app.isPackaged
@@ -45,6 +46,31 @@ function openWindow() {
     })
     // In Electron, preventing this event allows the unload.
     if (choice === 1) event.preventDefault()
+  })
+  const recovery = new Recovery()
+  const reload = () => {
+    if (win.isDestroyed()) return
+    win.loadFile(entry).catch((error) => console.error('Could not reload Rift', error.message))
+  }
+  win.webContents.on('render-process-gone', (_event, { reason }) => {
+    if (reason === 'clean-exit' || win.isDestroyed()) return
+    console.error('Rift renderer stopped:', reason)
+    // Let Electron finish tearing down the old renderer first.
+    if (recovery.shouldReload()) return void setImmediate(reload)
+    dialog
+      .showMessageBox(win, {
+        type: 'error',
+        message: 'Rift keeps stopping',
+        detail: 'It stopped three times within a minute. Reload to try again from the last autosave.',
+        buttons: ['Reload', 'Quit'],
+        defaultId: 0,
+        cancelId: 1,
+      })
+      .then(({ response }) => {
+        if (response !== 0) return app.quit()
+        recovery.reset()
+        reload()
+      })
   })
   win.loadFile(entry)
 }

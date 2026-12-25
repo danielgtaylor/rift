@@ -23,6 +23,16 @@ export function keyCode(e: Press) {
   const id = keyId(e)
   return /^Numpad[1-4]$/.test(id) && e.key === id.slice(6) ? 'Digit' + e.key : id
 }
+// macOS doesn't report a key that is released while Command is down. Let go
+// of every held computer key when Command lifts, leaving pointers and MIDI alone.
+export function releasedKeys(e: Press, held: Set<string>) {
+  const id = keyId(e)
+  held.delete(id)
+  if (e.key !== 'Meta') return [id]
+  const lost = [...held]
+  held.clear()
+  return [id, ...lost]
+}
 export function punchSlot(code: string) {
   const digit = /^Digit([1-4])$/.exec(code)
   return digit ? Number(digit[1]) - 1 : -1

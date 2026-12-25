@@ -54,7 +54,38 @@ struct Instrument: UIViewControllerRepresentable {
             view.loadSimulatedRequest(URLRequest(url: origin), responseHTML: html)
         }
 
-        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { load(webView) }
+        // Reload after an isolated crash. Stop at the third within a minute, so
+        // a project that always crashes cannot reload forever.
+        private var crashes: [TimeInterval] = []
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            let now = ProcessInfo.processInfo.systemUptime
+            crashes = crashes.filter { now - $0 < 60 } + [now]
+            if crashes.count < 3 { load(webView) } else { offerReload(webView) }
+        }
+
+        // A native button still works with no web process, and unlike an alert
+        // it can't be blocked by a share sheet that is already open.
+        private func offerReload(_ view: WKWebView) {
+            var style = UIButton.Configuration.filled()
+            style.title = "Reload Rift"
+            style.subtitle = "Rift stopped three times within a minute"
+            style.titleAlignment = .center
+            style.buttonSize = .large
+            let retry = UIAction { [weak self, weak view] action in
+                (action.sender as? UIView)?.removeFromSuperview()
+                guard let self, let view else { return }
+                self.crashes = []
+                self.load(view)
+            }
+            let button = UIButton(configuration: style, primaryAction: retry)
+            button.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(button)
+            NSLayoutConstraint.activate([
+                button.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+                button.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            ])
+        }
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {

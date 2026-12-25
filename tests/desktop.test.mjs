@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { buildID, macIdentity } from '../desktop/identity.cjs'
 import { saveFile } from '../desktop/save.cjs'
+import { Recovery } from '../desktop/recovery.cjs'
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -20,6 +21,16 @@ test('an interrupted save preserves the original project and removes the partial
   assert.equal(await readFile(path, 'utf8'), 'original')
   await saveFile(path, Buffer.from('complete'))
   assert.equal(await readFile(path, 'utf8'), 'complete')
+})
+
+test('a crash loop stops at the third crash within a minute until someone retries', () => {
+  const recovery = new Recovery()
+  assert.deepEqual([0, 1000, 2000].map((t) => recovery.shouldReload(t)), [true, true, false])
+  recovery.reset()
+  assert.equal(recovery.shouldReload(3000), true)
+  // Occasional crashes always recover on their own.
+  const rare = new Recovery()
+  assert.ok([0, 40000, 80000, 120000].every((t) => rare.shouldReload(t)))
 })
 
 test('different builds of the same version have distinct identities and reveal their actual bundle', () => {

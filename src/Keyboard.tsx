@@ -3,6 +3,7 @@ import { tilt } from './motion.ts'
 import { ArpControls } from './Arp.tsx'
 import { PunchPads } from './PunchPads.tsx'
 import { SamplePads } from './Panels.tsx'
+import { TapButton } from './TapButton.tsx'
 import { useRef, useEffect, type ReactNode } from 'react'
 import { Minus, Plus, ChevronDown, AudioLines, Activity, Grid2X2, Piano } from 'lucide-react'
 import { audio } from './audio.ts'
@@ -91,16 +92,16 @@ export function OctaveControls() {
   if (!playsNotes(s.song.tracks[selectedTrack()])) return <b className="one-shot">One shot</b>
   return (
     <>
-      <button aria-label="Octave down" onClick={() => changeOctave(-1)} title="Octave down [">
+      <TapButton aria-label="Octave down" onTap={() => changeOctave(-1)} title="Octave down [">
         <Minus />
-      </button>
+      </TapButton>
       <b>
         <span>Oct </span>
         {keyOctave()}
       </b>
-      <button aria-label="Octave up" onClick={() => changeOctave(1)} title="Octave up ]">
+      <TapButton aria-label="Octave up" onTap={() => changeOctave(1)} title="Octave up ]">
         <Plus />
-      </button>
+      </TapButton>
     </>
   )
 }

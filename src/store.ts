@@ -1,6 +1,7 @@
 import { beginGesture } from '../vmkit/web/controls.ts'
 import { shareFile } from '../vmkit/web/files.ts'
-import { Autosaves, draftIndex, type Draft, type Saved } from './autosave.ts'
+import { Autosaves, draftIndex, type Draft, type Resumed, type Saved } from './autosave.ts'
+import { Connection, within } from './database.ts'
 import type { ExportKind } from './export.ts'
 import { punchNames } from './pads.ts'
 import { padWave } from './wavetable.ts'
@@ -38,9 +39,19 @@ import {
 
 let revision = 0
 const subscriptions = new Set<() => void>()
+let redraw = 0
 export function notify() {
+  if (redraw) cancelAnimationFrame(redraw)
+  redraw = 0
   revision++
   subscriptions.forEach((sub) => sub())
+}
+// The engine hears every controller message at once. A dense stream of them
+// only needs to redraw the wheels once per frame.
+export function setController(type: 'mod' | 'bend', value: number) {
+  state[type] = value
+  audio.send(type, { value })
+  redraw ||= requestAnimationFrame(notify)
 }
 export function useInstrument() {
   useSyncExternalStore(
@@ -80,6 +91,7 @@ export const state = {
   dirty: false,
   drafts: [] as Draft[],
   olderAutosave: false,
+  storageWarning: '',
   audition: false,
   metro: false,
   octave: 3,
@@ -212,20 +224,26 @@ audio.onStep = (step, pattern, mask, when, bar) => {
   notify()
 }
 
-const database = new Promise<IDBDatabase>((resolve, reject) => {
-  const req = indexedDB.open(storageName, 1)
-  req.onupgradeneeded = () => req.result.createObjectStore('sets')
-  req.onsuccess = () => resolve(req.result)
-  req.onerror = () => reject(req.error)
-})
-async function db<T>(run: (store: IDBObjectStore) => IDBRequest<T>) {
-  const conn = await database
-  return new Promise<T>((resolve, reject) => {
-    const tx = conn.transaction('sets', 'readwrite')
-    const request = run(tx.objectStore('sets'))
-    tx.oncomplete = () => resolve(request.result)
-    tx.onabort = () => reject(tx.error)
-  })
+const database = new Connection(
+  () =>
+    new Promise((resolve, reject) => {
+      const req = indexedDB.open(storageName, 1)
+      req.onupgradeneeded = () => req.result.createObjectStore('sets')
+      req.onsuccess = () => resolve(req.result)
+      req.onerror = () => reject(req.error)
+    }),
+)
+function db<T>(run: (store: IDBObjectStore) => IDBRequest<T>) {
+  return database.use(
+    'readwrite',
+    (store) =>
+      new Promise<T>((resolve, reject) => {
+        const tx = store.transaction
+        const request = run(store)
+        tx.oncomplete = () => resolve(request.result)
+        tx.onabort = () => reject(tx.error)
+      }),
+  )
 }
 function snapshot(): Saved {
   const clips: Record<number, Float32Array> = {}
@@ -248,13 +266,39 @@ let autosaveFailed = false
 export function unsavedEdits() {
   return (s.dirty && (pending || saving > 0 || autosaveFailed)) || sessionDrafts.size > 0
 }
+const slowStorage = 'Storage is not responding. Rift works, but save a copy to keep your changes.'
+const failedStorage = 'Autosave failed. Save a copy, then reload Rift.'
+function warnStorage(message: string) {
+  s.storageWarning = message
+  toast(message, undefined, 8000)
+}
+function storageWorks() {
+  if (!s.storageWarning) return
+  if (s.message === s.storageWarning) s.message = ''
+  s.storageWarning = ''
+  notify()
+}
+let saveTurn = 0
+let savedTurn = 0
 function saveCurrent() {
+  // While the database is still opening, one queued write is enough. Follow it
+  // with the newest song instead of holding a copy of every edit in memory.
+  if (saving && !database.connected) {
+    pending = true
+    return
+  }
   pending = false
   saving++
+  const turn = ++saveTurn
+  const slow = window.setTimeout(() => {
+    if (!s.storageWarning) warnStorage(slowStorage)
+  }, 5000)
   void sessions
     .write(snapshot())
     .then((others) => {
+      savedTurn = turn
       autosaveFailed = false
+      storageWorks()
       try {
         sessionStorage.setItem(branchKey, String(sessions.key))
       } catch {}
@@ -265,12 +309,21 @@ function saveCurrent() {
       }
     })
     .catch(() => {
+      // A newer save already holds these edits.
+      if (savedTurn > turn) return
       autosaveFailed = true
-      toast('Autosave failed. Save a copy before quitting.')
+      warnStorage(failedStorage)
     })
     .finally(() => {
+      clearTimeout(slow)
       saving--
+      if (pending && !autosave) saveCurrent()
     })
+}
+// Coming back to the page is a good time to save the current song again. This
+// takes a new snapshot, it never repeats the write that failed.
+export function retryAutosave() {
+  if (s.loaded && autosaveFailed && !saving) saveCurrent()
 }
 export function flushAutosave() {
   if (!autosave) return
@@ -280,6 +333,11 @@ export function flushAutosave() {
 }
 function persist() {
   if (!s.loaded) return
+  if (restoring) {
+    // This edit came before the stored session. Never write over that session.
+    restoring = false
+    sessions.abandon()
+  }
   // Write the first edit immediately. Coalesce a stream of knob movements
   // and finish it on release, so a quick reload doesn't drop the last note.
   if (!autosave) saveCurrent()
@@ -287,45 +345,76 @@ function persist() {
   clearTimeout(autosave)
   autosave = window.setTimeout(flushAutosave, 350)
 }
+let restoring = false
 export async function init() {
   try {
     s.startLoop = localStorage.getItem(storageName + '.startLoop') === 'true'
     s.countIn = localStorage.getItem(storageName + '.countIn') === 'true'
   } catch {}
+  let preferred: number | undefined
   try {
-    let preferred: number | undefined
-    try {
-      preferred = Number(sessionStorage.getItem(branchKey))
-    } catch {}
-    const { saved, others, older, skipped } = await sessions.resume(preferred)
-    s.olderAutosave = older
-    s.drafts = others
-    if (saved) {
-      restore(saved)
-      audio.sync(s.song)
-    }
-    if (skipped) toast('Skipped an incomplete autosave. Check Projects & demos for other saves.')
+    preferred = Number(sessionStorage.getItem(branchKey))
+  } catch {}
+  restoring = true
+  // Storage may never answer. Open a playable instrument either way.
+  if (!(await within(openStorage(preferred), 2000))) warnStorage(slowStorage)
+  fitKeys()
+  s.loaded = true
+  notify()
+}
+async function openStorage(preferred?: number) {
+  try {
+    showResumed(await sessions.resume(preferred))
   } catch {
+    if (restoring) sessions.abandon()
+    restoring = false
     toast('Could not resume the last autosave')
   }
   try {
     const drafts: Draft[] | undefined = await db((x) => x.get(draftIndex))
-    if (drafts) s.drafts.unshift(...drafts)
+    if (drafts) addDrafts(drafts)
     else {
       const last: Saved | undefined = await db((x) => x.get(legacyDraft))
-      if (last) s.drafts.unshift({ key: legacyDraft, name: last.song.name, time: 0 })
+      if (last) addDrafts([{ key: legacyDraft, name: last.song.name, time: 0 }])
     }
   } catch {
     toast('Could not read earlier drafts')
   }
   try {
     await refresh()
+    if (!autosaveFailed) storageWorks()
   } catch {
-    toast('Local storage unavailable')
+    warnStorage('Local storage unavailable. Save a copy to keep your changes.')
   }
-  fitKeys()
-  s.loaded = true
+}
+function showResumed({ saved, entry, others, older, skipped }: Resumed) {
+  const late = s.loaded
+  const busy =
+    s.playing || s.recording || s.countdown || s.capture || s.take || s.keys.size || s.dialog || s.tip
+  // A late session may only replace the opening demo if nobody has touched it.
+  const apply = restoring && !edits && !(late && busy)
+  if (restoring && !apply) sessions.abandon()
+  restoring = false
+  s.olderAutosave = older
+  addDrafts(apply || !entry ? others : [entry, ...others])
+  if (saved && apply) {
+    restore(saved)
+    audio.sync(s.song)
+    if (late) fitKeys()
+  }
+  if (skipped) toast('Skipped an incomplete autosave. Check Projects & demos for other saves.')
+  else if (entry && !apply) {
+    toast('Found your last session · ' + entry.name, undefined, 9000)
+    s.returnDraft = entry
+  }
   notify()
+}
+// Project history comes first, then other windows. A late read must not
+// repeat or displace drafts already listed in this session.
+function addDrafts(drafts: Draft[]) {
+  const known = new Set(s.drafts.map((d) => d.key))
+  const all = [...s.drafts, ...drafts.filter((d) => !known.has(d.key) && d.key !== sessions.key)]
+  s.drafts = [...all.filter((d) => d.key > 0), ...all.filter((d) => d.key < 0)]
 }
 async function refresh() {
   s.library = (await db((x) => x.getAllKeys())).filter(
@@ -346,6 +435,7 @@ export async function save(name: string) {
   saved.draft = undefined
   const key = saved.song.name
   const overwrite = s.library.includes(key)
+  const slow = window.setTimeout(() => warnStorage(slowStorage), 5000)
   try {
     // A project can appear in another tab while this dialog is open. Only
     // overwrite if the button actually offered to do so.
@@ -365,13 +455,16 @@ export async function save(name: string) {
       persist()
     }
     await refresh()
+    if (!autosaveFailed) storageWorks()
     toast('Saved “' + key + '”', 'Saved')
   } catch (error) {
     if (!overwrite && error instanceof DOMException && error.name === 'ConstraintError') {
       await refresh().catch(() => {})
       return toast('“' + key + '” already exists. Rename or choose Overwrite.')
     }
-    toast('Save failed. Check disk space.')
+    toast('Save failed. Check disk space or save a copy.')
+  } finally {
+    clearTimeout(slow)
   }
 }
 export async function remove(name: string) {
@@ -774,6 +867,27 @@ export function panic(clearTails = false) {
   s.bend = 0
   s.mod = 0
   if (audio.ready) audio.send('panic', { clearTails })
+  notify()
+}
+// Losing focus can hide every release: keys, pads, wheels and Punch FX. Let go
+// of those, but leave the sequence, its tails and a rolling mix alone. Outside
+// ordinary playback, keep the complete silence and end of a recorded pass.
+export function releaseInput() {
+  if (!s.playing || s.recording || s.countdown || s.capture?.status === 'Armed') return panic()
+  resetContacts()
+  // Drop a chord being written without advancing to the next step.
+  s.writer?.move()
+  for (const id of [...s.keys.keys()]) noteOff(id)
+  if (s.punch >= 0) punch(-1)
+  s.choosePad = -1
+  s.bend = 0
+  s.mod = 0
+  if (audio.ready) {
+    audio.send('unlatch')
+    audio.send('bend', { value: 0 })
+    audio.send('mod', { value: 0 })
+    audio.send('tilt', { value: 0 })
+  }
   notify()
 }
 const recordingNotes = new Map<string, { take: NoteTake; tone: number }>()

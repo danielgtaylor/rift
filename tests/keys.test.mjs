@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { keyCode, keyId, padCodes, pianoCodes, punchSlot } from '../src/keys.ts'
+import { keyCode, keyId, padCodes, pianoCodes, punchSlot, releasedKeys } from '../src/keys.ts'
 import { pianoKeys } from '../src/model.ts'
 
 test('the piano row and pads follow key positions on any layout', () => {
@@ -26,6 +26,14 @@ test('the number pad plays pads only while it types digits', () => {
   assert.equal(punchSlot(keyCode({ code: 'Numpad2', key: '2' })), 1)
   assert.equal(punchSlot(keyCode({ code: 'Numpad2', key: 'ArrowDown' })), -1)
   assert.equal(keyId({ code: 'Numpad2', key: 'ArrowDown' }), keyId({ code: 'Numpad2', key: '2' }))
+})
+
+test('lifting Command releases computer keys whose own release was never reported', () => {
+  const held = new Set(['KeyA', 'KeyD', 'Digit1'])
+  assert.deepEqual(releasedKeys({ code: 'KeyD', key: 'd' }, held), ['KeyD'])
+  assert.deepEqual(releasedKeys({ code: 'ShiftLeft', key: 'Shift' }, held), ['ShiftLeft'])
+  assert.deepEqual(releasedKeys({ code: 'MetaLeft', key: 'Meta' }, held), ['MetaLeft', 'KeyA', 'Digit1'])
+  assert.equal(held.size, 0)
 })
 
 test('keyboards that send no code fall back to the typed character', () => {

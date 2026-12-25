@@ -967,6 +967,38 @@ main.phone.wide {
     padding-inline: 4px;
   }
 }
+/* Reach 44 px through the free space around these controls, without moving
+   them or covering a neighbouring button. */
+.phone .transport .play,
+.phone .topbar .menu,
+.phone-octave button {
+  position: relative;
+}
+.phone .transport .play::after,
+.phone .topbar .menu::after,
+.phone-octave button::after {
+  content: '';
+  position: absolute;
+  inset: min(0px, (100% - 44px) / 2) 0;
+}
+.phone .topbar .menu::after {
+  inset-inline: -4px;
+}
+@media (max-width: 360px), (max-width: 700px) and (orientation: landscape) {
+  .phone .topbar .menu::after {
+    left: -1px;
+  }
+}
+/* The octave label is not a control, so each button can take half of it.
+   Narrower strips shorten the label and leave no room. */
+@container (min-width: 361px) {
+  .phone-octave button:first-child::after {
+    right: -14px;
+  }
+  .phone-octave button:last-child::after {
+    left: -14px;
+  }
+}
 @container (max-width: 295px) {
   .phone .source .icon {
     width: 26px;

@@ -1,6 +1,6 @@
 import { watchOffline } from '../vmkit/web/offline.ts'
 import { createRoot } from 'react-dom/client'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useDialogFocus } from './dialog-focus.ts'
 import synthIcon from '/rift.svg?inline'
 import {
@@ -29,7 +29,9 @@ import {
   Plus,
   CloudCheck,
 } from 'lucide-react'
-import { audio, nativeShare } from './audio.ts'
+import { audio, confirmsSave, nativeShare } from './audio.ts'
+import { MidiInput } from './midi-input.ts'
+import { WakeLock } from './wake-lock.ts'
 import {
   state as s,
   notify,
@@ -62,19 +64,23 @@ import {
   finishWriting,
   writerAction,
   flushAutosave,
+  retryAutosave,
+  releaseInput,
+  setController,
   unsavedEdits,
 } from './store.ts'
 import { presets, synthCount, clamp, pct, defaultVolume } from './model.ts'
-import { keyCode, keyId, padCodes, pianoCodes, punchSlot } from './keys.ts'
+import { keyCode, keyId, padCodes, pianoCodes, punchSlot, releasedKeys } from './keys.ts'
 import { Scope } from './Visuals.tsx'
 import { Grid, StepEditor } from './Grid.tsx'
 import { Source, Modulators, Effects, CopySample, clipDrop } from './Panels.tsx'
 import { PunchChooser } from './PunchPads.tsx'
 import { Keyboard } from './Keyboard.tsx'
+import { TapButton } from './TapButton.tsx'
 import { KnobEditor, Routing, Slider, drag } from './controls.tsx'
 import { usePhoneLayout, touch } from './layout.ts'
 import { PatternMonitor, PhoneStudio, switchPage } from './Phone.tsx'
-import { previewBuild } from './storage.ts'
+import { previewBuild, storageName } from './storage.ts'
 import './style.css'
 import './tablet.css'
 import './phone.css'
@@ -152,14 +158,14 @@ function Topbar({ phone }: { phone: boolean }) {
       </button>
       <div className="spacer" />
       <div className="transport">
-        <button
+        <TapButton
           className={'play ' + (s.playing ? 'playing' : '')}
           aria-label={s.countdown ? 'Cancel count-in' : s.playing ? 'Pause' : 'Play'}
           title="Play / pause (Space) · Rewind (Shift + Space)"
-          onClick={play}
+          onTap={play}
         >
           {s.playing || s.countdown ? <Pause /> : <Play />}
-        </button>
+        </TapButton>
         <RecordControl />
       </div>
       <div
@@ -343,54 +349,57 @@ const shortcuts = touch
       ['⌘ Z / ⇧ ⌘ Z', 'Undo / redo'],
       ['Esc', 'Close or silence notes'],
     ]
-let midiAccess: MIDIAccess | undefined
-async function midi() {
+const midiInput = new MidiInput({
+  noteOn: (note, id, velocity) => noteOn(note, id, velocity),
+  noteOff: (id) => noteOff(id),
+  pressure: keyPressure,
+  control: setController,
+})
+const midiKey = storageName + '.midi'
+function rememberMidi(on: boolean) {
   try {
-    if (midiAccess) {
-      panic()
-      midiAccess.inputs.forEach((i) => (i.onmidimessage = null))
-      midiAccess.onstatechange = null
-      midiAccess = undefined
-      s.midi = ''
-      notify()
-      return
-    }
-    midiAccess = await navigator.requestMIDIAccess()
+    localStorage.setItem(midiKey, String(on))
+  } catch {}
+}
+let midiAccess: MIDIAccess | undefined
+let midiPending = false
+async function midi(automatic = false) {
+  if (midiPending) return
+  if (midiAccess) {
+    midiAccess.onstatechange = null
+    midiAccess = undefined
+    midiInput.sync([])
+    s.midi = ''
+    rememberMidi(false)
+    notify()
+    return
+  }
+  midiPending = true
+  try {
+    const access = (midiAccess = await navigator.requestMIDIAccess())
     const connect = () => {
-      if (!midiAccess) return
-      s.midi = midiAccess.inputs.size + ' MIDI inputs'
-      midiAccess.inputs.forEach(
-        (input) =>
-          (input.onmidimessage = (e) => {
-            if (!e.data) return
-            const [code, n, v] = e.data,
-              kind = code & 240,
-              channel = input.id + '-' + (code & 15) + '-',
-              id = channel + n
-            if (kind === 160) keyPressure(id, v / 127)
-            if (kind === 208) {
-              for (const key of s.keys.keys()) if (key.startsWith(channel)) keyPressure(key, n / 127)
-            }
-            if (kind === 144 && v) noteOn(n, id, v / 127)
-            if (kind === 128 || (kind === 144 && !v)) noteOff(id)
-            if (kind === 176 && n === 1) {
-              s.mod = v / 127
-              audio.send('mod', { value: s.mod })
-              notify()
-            }
-            if (kind === 224) {
-              s.bend = ((v << 7) + n - 8192) / 8192
-              audio.send('bend', { value: s.bend })
-              notify()
-            }
-          }),
-      )
+      if (midiAccess !== access) return
+      const count = midiInput.sync(access.inputs.values())
+      s.midi = count + (count === 1 ? ' MIDI input' : ' MIDI inputs')
       notify()
     }
-    midiAccess.onstatechange = connect
+    access.onstatechange = connect
     connect()
+    rememberMidi(true)
   } catch {
-    toast('MIDI unavailable. Check MIDI permissions.')
+    if (!automatic) toast('MIDI is blocked. Allow MIDI for Rift in your browser settings, then connect again.')
+  } finally {
+    midiPending = false
+  }
+}
+// Reconnect a returning player only when that cannot show a permission prompt.
+async function resumeMidi() {
+  try {
+    if (localStorage.getItem(midiKey) !== 'true') return
+    const { state } = await navigator.permissions.query({ name: 'midi' as string as PermissionName })
+    if (state === 'granted' && !midiAccess) await midi(true)
+  } catch {
+    // The Connect button still works in browsers that can't report this permission.
   }
 }
 // The factory scores are static. Draw their two melodic lines once, even when
@@ -523,7 +532,11 @@ function Dialog({ phone }: { phone: boolean }) {
             </div>
             <small className="file-hint">
               Save project keeps it on this device. Save a copy creates an editable .rift file with your samples.
+              {!confirmsSave && (s.dirty || s.drafts.length > 0 || s.library.length > 0) && (
+                <> Browsers can clear saved work, so keep a copy of anything important.</>
+              )}
             </small>
+            {s.storageWarning && <small className="preview-info">{s.storageWarning}</small>}
             {previewBuild && (
               <small className="preview-info">
                 Rift Preview · Test projects stay separate on this device.
@@ -644,15 +657,22 @@ function Dialog({ phone }: { phone: boolean }) {
               {phone && <PhoneMenu />}
               <PressureSettings />
               {touch && <TiltSettings />}
-              {typeof navigator.requestMIDIAccess === 'function' && (
-                <div className="midi">
-                  <KeyboardMusic />
-                  {s.midi || 'MIDI input'}{' '}
-                  <button className="soft" onClick={midi}>
-                    {s.midi ? 'Disconnect' : 'Connect'}
-                  </button>
-                </div>
-              )}
+              <div className="midi">
+                <KeyboardMusic />
+                {typeof navigator.requestMIDIAccess === 'function' ? (
+                  <>
+                    {s.midi || 'MIDI input'}{' '}
+                    <button className="soft" onClick={() => midi()}>
+                      {s.midi ? 'Disconnect' : 'Connect'}
+                    </button>
+                  </>
+                ) : (
+                  <small>
+                    MIDI keyboards don’t work here. Use Rift for Mac, or open it in Chrome, Edge or Firefox on a
+                    computer.
+                  </small>
+                )}
+              </div>
             </div>
             <div className="shortcuts">
               {shortcuts.map(([key, hint]) => (
@@ -699,9 +719,15 @@ function TouchNav() {
   )
 }
 
+const wakeLock = new WakeLock(
+  () => navigator.wakeLock.request('screen'),
+  () => !document.hidden && 'wakeLock' in navigator,
+)
 function App() {
   useInstrument()
   const layout = usePhoneLayout()
+  const running = s.playing || s.recording || !!s.capture?.started
+  useEffect(() => wakeLock.set(running), [running])
   const grid = touch && s.page === 'Sequencer'
   const showShape = !touch || s.page === 'Sound' || s.page === 'Shape'
   return (
@@ -806,7 +832,9 @@ if (touch) {
 }
 // WebKit may freeze background pages before the autosave timer can run.
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) flushAutosave()
+  if (document.hidden) return flushAutosave()
+  retryAutosave()
+  void wakeLock.update()
 })
 window.addEventListener('pagehide', flushAutosave)
 // A very fast reload can beat the IndexedDB write. Imports already have
@@ -818,8 +846,14 @@ window.addEventListener('beforeunload', (event) => {
   event.preventDefault()
   event.returnValue = true
 })
+// Changing octave removes the key under a held finger, and with it the key's
+// own release handler. End that finger's note wherever it lifts.
+const releasePointer = (e: PointerEvent) => noteOff('pointer' + e.pointerId)
+window.addEventListener('pointerup', releasePointer, true)
+window.addEventListener('pointercancel', releasePointer, true)
 window.addEventListener('pointerup', flushAutosave)
 window.addEventListener('keyup', flushAutosave)
+const heldKeys = new Set<string>()
 window.addEventListener('keydown', (e) => {
   if (s.take || e.defaultPrevented) return
   const key = e.key.toLowerCase()
@@ -878,6 +912,7 @@ window.addEventListener('keydown', (e) => {
       return
     }
   }
+  if (slot >= 0 || pitch >= 0) heldKeys.add(keyId(e))
   if (key === ' ') e.shiftKey ? stop() : play()
   else if (code === 'KeyR') record()
   else if (octave) changeOctave(octave)
@@ -886,13 +921,18 @@ window.addEventListener('keydown', (e) => {
   else if (pitch >= 0) noteOn(firstKey() + pitch, keyId(e))
 })
 window.addEventListener('keyup', (e) => {
-  const id = keyId(e)
-  noteOff(id)
-  if (id === s.punchOwner) punch(-1)
+  for (const id of releasedKeys(e, heldKeys)) {
+    noteOff(id)
+    if (id === s.punchOwner) punch(-1)
+  }
 })
 connectPressure()
-window.addEventListener('blur', () => panic())
+window.addEventListener('blur', () => {
+  heldKeys.clear()
+  releaseInput()
+})
 void init().then(() => createRoot(document.getElementById('root')!).render(<App />))
+void resumeMidi()
 
 if (import.meta.env.MODE === 'tablet' && !nativeShare) {
   if (!window.isSecureContext) {
