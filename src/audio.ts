@@ -1,6 +1,6 @@
 import { saveFile as deliver, dataURL } from '../vmkit/web/files.ts'
 import { touch } from './layout.ts'
-import { padSamples } from './clip.ts'
+import { checkImport, padSamples } from './clip.ts'
 import { isClip } from './drums.ts'
 import type { Synth } from './synth.ts'
 import type { ExportKind } from './export.ts'
@@ -76,7 +76,51 @@ class Audio {
       // An unavailable or read-only Audio Session API must not prevent Web Audio startup.
     }
   }
+  // iOS can report a running context after a call or app switch while its
+  // clock stands still. Look for that once, at the first touch after a return.
+  private returned = false
+  private checking?: AudioContext
+  constructor() {
+    document.addEventListener?.('visibilitychange', () => {
+      if (document.hidden) this.returned = true
+    })
+  }
+  private checkClock(restarted = false) {
+    const context = this.context
+    if (!context) return
+    this.checking = context
+    this.returned = false
+    const before = context.currentTime
+    const state: string = context.state
+    setTimeout(() => {
+      // A failure or rebuild in the meantime has already replaced this context.
+      if (this.checking !== context) return
+      this.checking = undefined
+      if (context.currentTime !== before) return
+      // Never disturb the audio session in the background or under a mic take.
+      if (document.hidden || this.micActive) this.returned = true
+      else if (!restarted && state !== 'running') {
+        // It was still resuming. Time it again, or wait for another touch.
+        if (context.state === 'running') this.checkClock()
+        else this.returned = true
+      } else if (!restarted) {
+        // Neither promise is sure to settle on a stuck context, so the second
+        // check runs on its own timer.
+        void context
+          .suspend()
+          .then(() => context.resume())
+          .catch(() => {})
+        this.checkClock(true)
+      } else {
+        this.shutDown('Audio was interrupted. Press Play to continue.')
+        this.retryAt = 0
+        void this.build()
+      }
+    }, 300)
+  }
   private async setup() {
+    this.returned = false
+    this.sent.clear()
     const context = (this.context = new AudioContext({ latencyHint: 'interactive', sampleRate: rate }))
     await context.audioWorklet.addModule(engineUrl)
     if (this.context !== context) return
@@ -90,6 +134,8 @@ class Audio {
       this.shutDown('Audio engine stopped. Press Play to restart it.')
     }
     node.port.onmessage = ({ data }) => {
+      // Messages already queued by a replaced engine must not reach a new take.
+      if (this.node !== node) return
       if (data.pcm) this.onCapture?.(data.pcm, data.done)
       else if (data.triggered) this.onTrigger?.()
       else if (data.count !== undefined) this.onCount?.(data.id, data.count)
@@ -115,7 +161,7 @@ class Audio {
   private shutDown(message: string) {
     this.node?.port.close()
     void this.context?.close().catch(() => {})
-    this.context = this.analyser = this.node = this.ready = undefined
+    this.context = this.analyser = this.node = this.ready = this.checking = undefined
     this.tables = []
     this.retryAt = performance.now() + 1000
     this.visual = silent()
@@ -125,16 +171,19 @@ class Audio {
     // received and release the recorder, even if Stop was already pressed.
     this.onCapture?.(new Int16Array(), true)
   }
+  private build() {
+    const ready: Promise<void> = this.setup().catch((err) => {
+      if (this.ready !== ready) return
+      console.error(err)
+      this.shutDown(unavailable)
+    })
+    return (this.ready = ready)
+  }
   // After a failure, only an explicit request for audio retries setup.
   wake(playing = true) {
     if (!this.ready) {
       if (this.retryAt && (!playing || performance.now() < this.retryAt)) return
-      const ready = this.setup().catch((err) => {
-        if (this.ready !== ready) return
-        console.error(err)
-        this.shutDown(unavailable)
-      })
-      this.ready = ready
+      void this.build()
     }
     const context = this.context
     if (context && context.state !== 'running') {
@@ -153,6 +202,7 @@ class Audio {
     if (playing) {
       this.syncSession()
       if (this.node && this.context?.state !== 'running') void this.wake()
+      if (this.node && this.returned && !this.checking) this.checkClock()
     }
     const post = () => this.node?.port.postMessage({ type, ...payload })
     if (this.node) return post()
@@ -166,6 +216,7 @@ class Audio {
     }
   }
   private tables: Float32Array[] = []
+  private sent = new Set<number>()
   sync(song: Song) {
     this.song = song
     if (!this.node) return
@@ -177,10 +228,21 @@ class Audio {
       if (bank !== this.tables[pad]) updates[pad] = bank
     })
     this.tables = tables
-    this.node.port.postMessage({ type: 'sync', song, tables: updates })
+    // Make factory sounds here too, and send each one along with the first
+    // song that needs it. Clips have their own message.
+    const sounds: Float32Array[] = []
+    for (const { sample } of song.tracks) {
+      if (sample < 0 || isClip(sample) || this.sent.has(sample)) continue
+      this.sent.add(sample)
+      sounds[sample] = sampleData(sample)
+    }
+    this.node.port.postMessage({ type: 'sync', song, tables: updates, samples: sounds })
   }
   async decode(blob: Blob) {
-    await this.wake(false)
+    const ready = this.wake(false)
+    // Only imports are files. Our own takes are already limited to a minute.
+    if (blob instanceof File) await checkImport(blob)
+    await ready
     // A captured sample can still be decoded if the live worklet stopped.
     const decoder = this.context ?? new OfflineAudioContext(1, 1, rate)
     return padSamples(await decoder.decodeAudioData(await blob.arrayBuffer()))

@@ -29,8 +29,10 @@ export function registerInstrument() {
       super()
       this.port.onmessage = ({ data: m }) => {
         if (m.tables) Object.assign(this.tables, m.tables)
+        // Factory sounds arrive with the first song that uses them.
+        if (this.engine && m.samples) Object.assign(this.engine.samples, m.samples)
         if (!this.engine && m.song) {
-          this.engine = new Engine(m.song, sampleRate, { tables: this.tables })
+          this.engine = new Engine(m.song, sampleRate, { tables: this.tables, samples: m.samples })
           this.engine.onStep = (step, pattern, mask, frame, bar) =>
             this.port.postMessage({ step, pattern, mask, bar, when: currentTime + frame / sampleRate })
           this.engine.onCount = (id, count) => this.port.postMessage({ id, count })
@@ -68,10 +70,12 @@ export function registerInstrument() {
             e.samples[m.id] = m.buffer
             break
           case 'tilt':
-            e.tilt = m.value
+            if (Number.isFinite(m.value)) e.tilt = m.value
             break
           case 'note':
-            if (m.tilt !== undefined) e.tilt = m.tilt
+            // A missing duration holds the key. An invalid one must not.
+            if (Number.isNaN(m.duration)) break
+            if (Number.isFinite(m.tilt)) e.tilt = m.tilt
             e.note(
               m.note,
               m.velocity,
@@ -136,13 +140,13 @@ export function registerInstrument() {
             e.output.punch.setMix(m.index, m.mix)
             break
           case 'punchMove':
-            e.output.punch.move(m.index, m.x, m.y)
+            if (Number.isFinite(m.x) && Number.isFinite(m.y)) e.output.punch.move(m.index, m.x, m.y)
             break
           case 'mod':
-            e.mod = m.value
+            if (Number.isFinite(m.value)) e.mod = m.value
             break
           case 'bend':
-            e.bend = m.value
+            if (Number.isFinite(m.value)) e.bend = m.value
             break
         }
       }

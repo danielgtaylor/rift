@@ -180,6 +180,8 @@ test('sample tracks sequence pitched chords alongside existing one-shot steps', 
 
 test('replacing a cropped clip stops only voices using its old buffer', () => {
   const song = preset()
+  // The engine builds only the factory samples its song uses.
+  song.tracks[2].sample = 0
   const engine = new Engine(song, 24000)
   song.tracks[2].sample = 21
   const original = engine.samples[0]

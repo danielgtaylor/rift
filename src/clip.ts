@@ -1,8 +1,49 @@
 import { wavHeader, wavHeaderSize } from './wav.ts'
 
+const tooLong = 'Please load a clip of 60 seconds or less.'
+
+// Read just the header of an imported file. Resolves to undefined whenever
+// the browser can't tell, or takes too long, so that decoding can decide.
+export function mediaDuration(blob: Blob, timeout = 1000) {
+  return new Promise<number | undefined>((resolve) => {
+    let media: HTMLAudioElement | undefined
+    let url = ''
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const finish = () => {
+      clearTimeout(timer)
+      const duration = media?.duration ?? NaN
+      if (media) {
+        media.onloadedmetadata = media.onerror = null
+        // Let go of the file before revoking its URL.
+        media.removeAttribute('src')
+        media.load()
+      }
+      if (url) URL.revokeObjectURL(url)
+      resolve(Number.isFinite(duration) && duration > 0 ? duration : undefined)
+    }
+    try {
+      media = document.createElement('audio')
+      media.preload = 'metadata'
+      media.onloadedmetadata = media.onerror = finish
+      url = URL.createObjectURL(blob)
+      timer = setTimeout(finish, timeout)
+      media.src = url
+    } catch {
+      finish()
+    }
+  })
+}
+
+// Refuse a long import before decoding it. A variable bitrate file without
+// an index only has an estimated length, so leave close calls to padSamples.
+export async function checkImport(file: Blob) {
+  const duration = await mediaDuration(file)
+  if (duration !== undefined && duration > 90) throw Error(tooLong)
+}
+
 // Pad previews and saved pads use the same mono signal. Live mix stays stereo.
 export function padSamples(buffer: AudioBuffer) {
-  if (buffer.duration > 60) throw Error('Please load a clip of 60 seconds or less.')
+  if (buffer.duration > 60) throw Error(tooLong)
   const mono = new Float32Array(buffer.length)
   for (let c = 0; c < buffer.numberOfChannels; c++) {
     const data = buffer.getChannelData(c)

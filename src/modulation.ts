@@ -154,6 +154,11 @@ export class Modulation {
   pressure = 0
   chordTarget = 0
   private chordPressure = 0
+  // Forget the smoothed history. The next update rebuilds everything else.
+  reset() {
+    this.output.fill(0)
+    this.pressure = this.chordTarget = this.chordPressure = 0
+  }
   applyPressure(source: ModSource, pressure: number, rate: number) {
     this.chordPressure = smoothPressure(this.chordPressure, this.chordTarget, rate)
     this.chordTarget = 0

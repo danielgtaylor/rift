@@ -61,33 +61,55 @@ interface Voice {
 
 // Source-specific excitation and decay use elapsed note time. String modes lose
 // brightness as they ring, while the bell's modulator is intentionally inharmonic.
-function oscillator(id: number, phase: number, position: number, warp: number, v: Voice, seconds: number) {
+// Both decays depend only on the note's age, so one pair serves all its unison voices.
+export function strikeDecay(id: number, warp: number, seconds: number) {
+  switch (id) {
+    case 8:
+      return Math.exp(-seconds * (1.5 + warp * 7))
+    case 9:
+      return Math.exp(-seconds * (2 + warp * 17))
+    case 12:
+      return Math.exp(-seconds * (5 + warp * 17))
+    case 13:
+      return Math.exp(-seconds * 34)
+    case 15:
+      return Math.exp(-seconds * 132)
+    default:
+      return 1
+  }
+}
+export function stringDecay(id: number, warp: number, seconds: number) {
+  if (id === 9) return Math.exp(-seconds * (0.71 + warp * 3))
+  if (id === 15) return Math.exp(-seconds * (4 + warp * 24))
+  return 1
+}
+export function oscillator(
+  id: number,
+  phase: number,
+  position: number,
+  warp: number,
+  v: Voice,
+  strike: number,
+  string: number,
+) {
   if (id < 8 || id === 10 || id === 11 || id >= 16) return wave(id, phase, position, warp)
   const t = phase * tau
   switch (id) {
     case 8:
-      return Math.sin(
-        t + (0.13 + position * 4.6) * Math.exp(-seconds * (1.5 + warp * 7)) * Math.sin(t * 3.51),
-      )
+      return Math.sin(t + (0.13 + position * 4.6) * strike * Math.sin(t * 3.51))
     case 9:
-      return (
-        wave(9, phase, position * Math.exp(-seconds * (2 + warp * 17)), 0) *
-        Math.exp(-seconds * (0.71 + warp * 3))
-      )
+      return wave(9, phase, position * strike, 0) * string
     case 12:
-      return Math.sin(
-        t + (0.09 + position * 3.7 * v.velocity) * Math.exp(-seconds * (5 + warp * 17)) * Math.sin(2 * t),
-      )
+      return Math.sin(t + (0.09 + position * 3.7 * v.velocity) * strike * Math.sin(2 * t))
     case 15: {
-      const attack = Math.exp(-seconds * 132)
       v.seed = (Math.imul(v.seed, 1664525) + 1013904223) | 0
-      const pick = (v.seed / 2147483648) * 0.31 * attack
-      const tone = position * (0.54 + 0.46 * Math.exp(-seconds * (4 + warp * 24)))
-      return wave(id, phase - 0.052 * attack, tone, warp * 0.15) + pick
+      const pick = (v.seed / 2147483648) * 0.31 * strike
+      const tone = position * (0.54 + 0.46 * string)
+      return wave(id, phase - 0.052 * strike, tone, warp * 0.15) + pick
     }
     case 13: {
       v.seed = (Math.imul(v.seed, 1664525) + 1013904223) | 0
-      const air = (v.seed / 2147483648) * position * (0.23 + Math.exp(-seconds * 34))
+      const air = (v.seed / 2147483648) * position * (0.23 + strike)
       return wave(id, phase, position, warp * 0.064) + air
     }
     default:
@@ -109,8 +131,9 @@ export class Synth {
   // memory. A normal key-up still uses the instrument's release envelope.
   clearTail() {
     this.voices.length = 0
-    this.left = new Filter()
-    this.right = new Filter()
+    const { left, right } = this
+    left.i1 = left.i2 = left.i3 = left.i4 = 0
+    right.i1 = right.i2 = right.i3 = right.i4 = 0
     this.ampTail = 0
     this.ampTrace.fill(0)
     for (const amp of this.amps) amp.reset()
@@ -141,6 +164,23 @@ export class Synth {
   private sampleRate = 0
   increment = new Float64Array(16)
   pan = new Float32Array(16)
+  // Make room for a new note: the quietest voice already released, else the
+  // oldest with an end in sight, else the oldest held key.
+  private steal() {
+    let pick = -1,
+      quietest = Infinity
+    for (let i = 0; i < this.voices.length; i++) {
+      const v = this.voices[i]
+      if (v.age < v.gate) continue
+      const level = v.level * v.velocity * v.expression.gain
+      if (level < quietest) {
+        quietest = level
+        pick = i
+      }
+    }
+    for (let i = 0; pick < 0 && i < this.voices.length; i++) if (this.voices[i].gate !== Infinity) pick = i
+    this.voices.splice(Math.max(0, pick), 1)
+  }
   note(
     note: number,
     velocity: number,
@@ -180,7 +220,7 @@ export class Synth {
         v.fade = true
       }
     }
-    if (this.voices.length >= 16) this.voices.shift()
+    if (this.voices.length >= 16) this.steal()
     const phases = legato ? previous.phases : new Float64Array(16)
     if (!legato) {
       let seed = (this.stroke + 11) * 7919 + note * 149
@@ -420,19 +460,21 @@ export class Synth {
           }
           continue
         }
+        const table = osc.wave >= padWave ? this.tables[osc.wave - padWave] : undefined
+        const strike = strikeDecay(osc.wave, warp, seconds),
+          string = stringDecay(osc.wave, warp, seconds)
         for (let u = 0; u < osc.voices; u++) {
           const idx = o * 8 + u
           const step = this.increment[idx] * pitch
           let sample: number
-          if (osc.wave >= padWave)
-            sample = wave(osc.wave, v.phases[idx], z, warp, this.tables[osc.wave - padWave])
+          if (osc.wave >= padWave) sample = wave(osc.wave, v.phases[idx], z, warp, table)
           else if (osc.wave === noiseWave) {
             const noise = (v.noise ??= [])
             const source = (noise[idx] ??= new Noise(v.seed + v.stroke * 7919 + idx * 104729))
             sample = source.read(z, warp)
           } else if (osc.wave >= sineWave) {
             sample = step < 0.5 ? basicWave(osc.wave, v.phases[idx], z, warp, step) : 0
-          } else sample = oscillator(osc.wave, v.phases[idx], z, warp, v, seconds)
+          } else sample = oscillator(osc.wave, v.phases[idx], z, warp, v, strike, string)
           const signal = gain * sample
           l += signal * (1 - this.pan[idx]) * panL
           r += signal * (1 + this.pan[idx]) * panR

@@ -94,10 +94,14 @@ export class Engine {
     this.punches = new PunchPlayback(this.output.punch)
     this.mods = song.tracks.map((_, i) => this.synths[i]?.modulation ?? new Modulation())
     this.samples = sources.samples?.slice() ?? []
-    for (const id of sampleIds) this.samples[id] ??= makeSample(id, rate)
     this.prepare(song, sources.tables)
   }
-  private prepare(song: Song, tables = padTables(song, this.rate, (id) => this.samples[id])) {
+  private prepare(song: Song, tables?: Float32Array[]) {
+    // Fill in just the factory sounds this song uses, before analyzing any
+    // linked pads. Notes only ever read a sound that is already here.
+    for (const { sample } of song.tracks)
+      if (sampleIds.includes(sample)) this.samples[sample] ??= makeSample(sample, this.rate)
+    tables ??= padTables(song, this.rate, (id) => this.samples[id])
     for (const synth of this.synths) synth.tables = tables
     this.active.length = 0
     for (let t = 0; t < song.tracks.length; t++) {
@@ -248,6 +252,34 @@ export class Engine {
       if (clearTails) synth.clearTail()
     }
   }
+  // A NaN in any feedback path would otherwise stay there until relaunch.
+  // Clear every sounding history in place, but leave the transport running.
+  private recover() {
+    this.hits.length = this.runs.length = 0
+    this.liveKeys.clear()
+    this.arpSteps.fill(-1)
+    this.monitored = 0
+    this.click = 0
+    this.punches.press(-1)
+    this.output.reset()
+    for (const t of this.active) {
+      this.racks[t]!.reset()
+      this.racks[t]!.chorusPhase = 0
+    }
+    for (const synth of this.synths) {
+      synth.off()
+      synth.clearTail()
+    }
+    for (const m of this.mods) m.reset()
+    if (!Number.isFinite(this.tilt)) this.tilt = 0
+    if (!Number.isFinite(this.bend)) this.bend = 0
+    if (!Number.isFinite(this.mod)) this.mod = 0
+    this.tiltNow = this.tilt
+    if (!Number.isFinite(this.gain)) this.gain = 0
+    if (!Number.isFinite(this.beat)) this.beat = 0
+    if (!Number.isFinite(this.remaining)) this.remaining = 0
+    if (this.leadIn && !Number.isFinite(this.leadIn.frames)) this.leadIn.frames = 0
+  }
   note(
     note: number,
     velocity: number,
@@ -259,6 +291,8 @@ export class Engine {
     curve?: PressureCurve | null,
     liveColumn?: number,
   ) {
+    // An infinite gate is a held key. Everything else has to be a real number.
+    if (!Number.isFinite(note + velocity + bend + bendStart) || Number.isNaN(gate)) return
     const track = this.song.tracks[part]
     if (gate === Infinity) this.liveKeys.set(id, { note, velocity, id, track: part, down: true, pressure: 0 })
     if (gate === Infinity && track.arp.on && playsNotes(track)) {
@@ -406,11 +440,29 @@ export class Engine {
       if (!run.keys.length) this.drop(run)
     }
     // Bound the replay of a queued tap, even if the audio context was suspended for a long time.
-    const tapFrames = Math.round(this.rate * clamp(heldSeconds, 0.05, 0.25))
+    const tapFrames = Math.round(this.rate * clamp(heldSeconds || 0, 0.05, 0.25))
     for (const synth of this.synths) synth.off(id, tapFrames)
     for (const h of this.hits) {
       if (h.key?.id === id && h.key.gate === Infinity) h.key.gate = h.age || tapFrames
     }
+  }
+  // Make room for a new hit: the quietest one already fading, else the oldest
+  // that ends by itself, else the oldest held key.
+  private dropHit() {
+    let pick = -1,
+      quietest = Infinity
+    for (let i = 0; i < this.hits.length; i++) {
+      const h = this.hits[i]
+      const gate = Math.min(h.key?.gate ?? Infinity, h.cut)
+      if (h.age < gate) continue
+      const level = h.velocity * Math.max(0, 1 + (gate - h.age) / (this.rate * 0.008))
+      if (level < quietest) {
+        quietest = level
+        pick = i
+      }
+    }
+    for (let i = 0; pick < 0 && i < this.hits.length; i++) if (this.hits[i].key?.gate !== Infinity) pick = i
+    this.hits.splice(Math.max(0, pick), 1)
   }
   hit(
     track: number,
@@ -421,8 +473,8 @@ export class Engine {
   ) {
     const t = this.song.tracks[track],
       data = this.samples[t.sample]
-    if (!data) return
-    if (this.hits.length >= 32) this.hits.shift()
+    if (!data || !Number.isFinite(velocity)) return
+    if (this.hits.length >= 32) this.dropHit()
     const expression = new Expression(curve)
     this.hits.push({
       track,
@@ -455,6 +507,13 @@ export class Engine {
       this.pattern = order[this.bar]
     }
     this.step = (this.step + 1) % 16
+    // Changing tempo or swing mid-step leaves the effect clock off the grid.
+    // Put it back on this step, allowing for the fraction of a frame since the
+    // boundary. Stay in the nearest bar: slow LFOs and glitch phrases count
+    // bars across loops of any length, so the beat must not wrap with them.
+    const grid = (this.step >> 1) * 0.5 + (this.step & 1 ? 0.25 * (1 + s.swing) : 0)
+    const at = grid - (this.remaining * s.bpm) / (60 * this.rate)
+    this.beat = at + 4 * Math.round((this.beat - at) / 4)
     this.duration = stepDuration(s.bpm, s.swing, this.step) * this.rate
     this.remaining += this.duration
     this.tick = 0
@@ -675,6 +734,21 @@ export class Engine {
       left[i] = Math.tanh(this.gain * (this.output.left + click))
       right[i] = Math.tanh(this.gain * (this.output.right + click))
       this.beat += beatInc
+    }
+    // Invalid numbers persist in the DC filter, so one check per block finds
+    // them. Send silence for the whole block, keeping a recording's length.
+    const last = left.length - 1
+    if (
+      last >= 0 &&
+      !Number.isFinite(
+        this.output.left + this.output.right + this.gain + this.beat + left[last] + right[last],
+      )
+    ) {
+      this.recover()
+      left.fill(0)
+      right.fill(0)
+      if (stems) for (const stem of stems) stem.fill(0)
+      capture?.fill(0, 0, captured)
     }
     return captured
   }
